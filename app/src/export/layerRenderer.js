@@ -1,7 +1,7 @@
 import { getComputedParams, getKeyBoundingBox } from '../key-units'
 import { hydrateTree } from '../Keyboard/Keys/util'
 
-const EXPORT_PALETTES = {
+export const EXPORT_PALETTES = {
   light: {
     background: '#ffffff',
     headerText: '#1e242c',
@@ -29,9 +29,9 @@ const EXPORT_PALETTES = {
 }
 
 const FA_ICON_GLYPHS = {
-  'volume-mute': '🔇',
-  'volume-up': '🔊',
-  'volume-down': '🔉'
+  'volume-mute': 'MUTE',
+  'volume-up': 'VOL+',
+  'volume-down': 'VOL-'
 }
 
 /**
@@ -130,6 +130,25 @@ export function formatBindingDisplay (binding, sources) {
   }
 }
 
+function getLayerMetrics (layout) {
+  const bounds = computeLayoutBounds(layout)
+  const paddingX = 32
+  const paddingBottom = 28
+  const headerHeight = 64
+
+  const logicalWidth = Math.max(440, bounds.width + paddingX * 2)
+  const logicalHeight = headerHeight + bounds.height + paddingBottom + 12
+
+  return {
+    bounds,
+    paddingX,
+    paddingBottom,
+    headerHeight,
+    logicalWidth,
+    logicalHeight
+  }
+}
+
 function drawRoundedRect (ctx, x, y, width, height, radius) {
   const r = Math.min(radius, width / 2, height / 2)
   ctx.beginPath()
@@ -145,42 +164,21 @@ function drawRoundedRect (ctx, x, y, width, height, radius) {
   ctx.closePath()
 }
 
-/**
- * Render a single keyboard layer to an HTMLCanvasElement.
- */
-export async function renderLayerToCanvas ({
+function drawLayerAtOffset (ctx, {
   layout,
   bindings,
   layerIndex,
   layerName,
   sources,
   keyboardName = '',
-  theme = 'light',
-  scale = 2.5
+  palette,
+  metrics,
+  offsetY = 0
 }) {
-  if (typeof document !== 'undefined' && document.fonts?.ready) {
-    await document.fonts.ready
-  }
+  const { bounds, paddingX, headerHeight, logicalWidth } = metrics
 
-  const palette = EXPORT_PALETTES[theme] || EXPORT_PALETTES.light
-  const bounds = computeLayoutBounds(layout)
-  const paddingX = 32
-  const paddingBottom = 28
-  const headerHeight = 64
-
-  const logicalWidth = Math.max(440, bounds.width + paddingX * 2)
-  const logicalHeight = headerHeight + bounds.height + paddingBottom + 12
-
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(logicalWidth * scale)
-  canvas.height = Math.round(logicalHeight * scale)
-
-  const ctx = canvas.getContext('2d')
-  ctx.scale(scale, scale)
-
-  // Card background
-  ctx.fillStyle = palette.background
-  ctx.fillRect(0, 0, logicalWidth, logicalHeight)
+  ctx.save()
+  ctx.translate(0, offsetY)
 
   // Layer number badge (matches LayerSelector active pill)
   const badgeCenterX = paddingX + 16
@@ -204,7 +202,7 @@ export async function renderLayerToCanvas ({
   ctx.textBaseline = 'middle'
   ctx.fillText(displayLayerName, badgeCenterX + 26, badgeCenterY)
 
-  // Right-aligned keyboard name + layer subtitle
+  // Right-aligned keyboard name
   if (keyboardName) {
     ctx.fillStyle = palette.headerSubtext
     ctx.font = '600 12px Quicksand, sans-serif'
@@ -223,7 +221,6 @@ export async function renderLayerToCanvas ({
   // Center keyboard horizontally below header
   const originX = (logicalWidth - bounds.width) / 2 - bounds.minX
   const originY = headerHeight + 8 - bounds.minY
-
   const normalizedBindings = layout.map((_, i) => bindings[i] || { value: '&none', params: [] })
 
   layout.forEach((key, i) => {
@@ -250,15 +247,15 @@ export async function renderLayerToCanvas ({
 
     const display = formatBindingDisplay(normalizedBindings[i], sources)
 
-    // Top-left behavior code (matching .behaviour-binding)
+    // Top-left behavior code (clamped inside keycap width)
     ctx.fillStyle = palette.behaviorText
     ctx.globalAlpha = display.isNone ? 0.45 : 0.78
     ctx.font = '600 9px Quicksand, sans-serif'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'top'
-    ctx.fillText(display.behaviorCode, 5, 3)
+    ctx.fillText(display.behaviorCode, 5, 3, Math.max(10, u - 10))
 
-    // Center key label(s), auto-fitting font size so text never clips
+    // Center key label(s), auto-fitting font size
     ctx.globalAlpha = display.isTransparent || display.isNone ? 0.5 : 1
     ctx.fillStyle = palette.keyText
     ctx.textAlign = 'center'
@@ -286,6 +283,55 @@ export async function renderLayerToCanvas ({
     ctx.restore()
   })
 
+  ctx.restore()
+}
+
+/**
+ * Render a single keyboard layer to an HTMLCanvasElement.
+ */
+export async function renderLayerToCanvas ({
+  layout,
+  bindings,
+  layerIndex,
+  layerName,
+  sources,
+  keyboardName = '',
+  theme = 'light',
+  transparent = false,
+  scale = 2.5
+}) {
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    await document.fonts.ready
+  }
+
+  const palette = EXPORT_PALETTES[theme] || EXPORT_PALETTES.light
+  const metrics = getLayerMetrics(layout)
+  const { logicalWidth, logicalHeight } = metrics
+
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(logicalWidth * scale)
+  canvas.height = Math.round(logicalHeight * scale)
+
+  const ctx = canvas.getContext('2d')
+  ctx.scale(scale, scale)
+
+  if (!transparent) {
+    ctx.fillStyle = palette.background
+    ctx.fillRect(0, 0, logicalWidth, logicalHeight)
+  }
+
+  drawLayerAtOffset(ctx, {
+    layout,
+    bindings,
+    layerIndex,
+    layerName,
+    sources,
+    keyboardName,
+    palette,
+    metrics,
+    offsetY: 0
+  })
+
   return {
     canvas,
     width: logicalWidth,
@@ -294,15 +340,243 @@ export async function renderLayerToCanvas ({
 }
 
 /**
- * Render a single keyboard layer to a high-DPI PNG data URL.
+ * Render a single keyboard layer to a raster data URL (PNG, JPEG, or WebP).
  */
 export async function renderLayerToImage (options) {
-  const { canvas, width, height } = await renderLayerToCanvas(options)
+  const { mimeType = 'image/png', quality = 0.95, transparent = false } = options
+  const effectiveTransparent = mimeType === 'image/jpeg' ? false : transparent
+
+  const { canvas, width, height } = await renderLayerToCanvas({
+    ...options,
+    transparent: effectiveTransparent
+  })
+
   return {
-    dataUrl: canvas.toDataURL('image/png'),
+    dataUrl: canvas.toDataURL(mimeType, quality),
     width,
     height,
     layerIndex: options.layerIndex,
     layerName: options.layerName
   }
+}
+
+/**
+ * Render multiple selected layers stacked vertically into one combined raster image.
+ */
+export async function renderCombinedLayersToImage ({
+  layout,
+  keymap,
+  selectedLayerIndices,
+  sources,
+  keyboardName = '',
+  theme = 'light',
+  transparent = false,
+  scale = 2.5,
+  mimeType = 'image/png',
+  quality = 0.95
+}) {
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    await document.fonts.ready
+  }
+
+  const indices = selectedLayerIndices?.length
+    ? selectedLayerIndices
+    : keymap.layers.map((_, i) => i)
+
+  const palette = EXPORT_PALETTES[theme] || EXPORT_PALETTES.light
+  const metrics = getLayerMetrics(layout)
+  const layerGap = 16
+  const totalWidth = metrics.logicalWidth
+  const totalHeight = metrics.logicalHeight * indices.length + layerGap * Math.max(0, indices.length - 1)
+
+  const effectiveTransparent = mimeType === 'image/jpeg' ? false : transparent
+
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(totalWidth * scale)
+  canvas.height = Math.round(totalHeight * scale)
+
+  const ctx = canvas.getContext('2d')
+  ctx.scale(scale, scale)
+
+  if (!effectiveTransparent) {
+    ctx.fillStyle = palette.background
+    ctx.fillRect(0, 0, totalWidth, totalHeight)
+  }
+
+  indices.forEach((layerIndex, idx) => {
+    const offsetY = idx * (metrics.logicalHeight + layerGap)
+    drawLayerAtOffset(ctx, {
+      layout,
+      bindings: keymap.layers[layerIndex] || [],
+      layerIndex,
+      layerName: keymap.layer_names[layerIndex] || `Layer ${layerIndex}`,
+      sources,
+      keyboardName,
+      palette,
+      metrics,
+      offsetY
+    })
+  })
+
+  return {
+    dataUrl: canvas.toDataURL(mimeType, quality),
+    width: totalWidth,
+    height: totalHeight
+  }
+}
+
+function escapeXml (str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function buildLayerSvgGroup ({
+  layout,
+  bindings,
+  layerIndex,
+  layerName,
+  sources,
+  keyboardName = '',
+  palette,
+  metrics,
+  offsetY = 0
+}) {
+  const { bounds, paddingX, headerHeight, logicalWidth } = metrics
+  const badgeCenterX = paddingX + 16
+  const badgeCenterY = 30
+  const displayLayerName = layerName || `Layer ${layerIndex}`
+  const originX = (logicalWidth - bounds.width) / 2 - bounds.minX
+  const originY = headerHeight + 8 - bounds.minY
+  const normalizedBindings = layout.map((_, i) => bindings[i] || { value: '&none', params: [] })
+
+  const keysMarkup = layout.map((key, i) => {
+    const pos = { x: key.x, y: key.y }
+    const size = { u: key.u || key.w || 1, h: key.h || 1 }
+    const rot = { x: key.rx, y: key.ry, a: key.r }
+    const { x, y, u, h, rx, ry, a } = getComputedParams(pos, size, rot)
+    const display = formatBindingDisplay(normalizedBindings[i], sources)
+
+    const transform = a
+      ? `translate(${(originX + x).toFixed(2)}, ${(originY + y).toFixed(2)}) rotate(${a} ${rx.toFixed(2)} ${ry.toFixed(2)})`
+      : `translate(${(originX + x).toFixed(2)}, ${(originY + y).toFixed(2)})`
+
+    const lines = display.primaryLines
+    const fontSize = lines.length === 1 && lines[0].length <= 2 ? 18 : lines.length > 1 ? 10.5 : 12
+    const lineHeight = fontSize + 3
+    const totalTextHeight = lines.length * lineHeight
+    const startY = h / 2 + 5 - totalTextHeight / 2 + lineHeight / 2
+
+    const labelOpacity = display.isTransparent || display.isNone ? '0.5' : '1'
+    const behaviorOpacity = display.isNone ? '0.45' : '0.78'
+    const behaviorFontSize = display.behaviorCode.length > 9 ? 6.5 : display.behaviorCode.length > 7 ? 7.5 : 9
+
+    const textLines = lines.map((line, lineIdx) => {
+      const yPos = (startY + lineIdx * lineHeight).toFixed(2)
+      return `<text x="${(u / 2).toFixed(2)}" y="${yPos}" text-anchor="middle" dominant-baseline="central" font-size="${fontSize}" font-weight="700" fill="${palette.keyText}" opacity="${labelOpacity}">${escapeXml(line)}</text>`
+    }).join('')
+
+    return `<g transform="${transform}">
+      <rect x="0" y="0" width="${u.toFixed(2)}" height="${h.toFixed(2)}" rx="6" ry="6" fill="${palette.keyBg}" stroke="${palette.keyBorder}" stroke-width="1" />
+      <text x="5" y="10" font-size="${behaviorFontSize}" font-weight="600" fill="${palette.behaviorText}" opacity="${behaviorOpacity}">${escapeXml(display.behaviorCode)}</text>
+      ${textLines}
+    </g>`
+  }).join('\n    ')
+
+  return `<g transform="translate(0, ${offsetY})">
+    <circle cx="${badgeCenterX}" cy="${badgeCenterY}" r="15" fill="${palette.badgeBg}" />
+    <text x="${badgeCenterX}" y="${badgeCenterY + 0.5}" text-anchor="middle" dominant-baseline="central" font-size="15" font-weight="700" fill="${palette.badgeText}">${escapeXml(layerIndex)}</text>
+    <text x="${badgeCenterX + 26}" y="${badgeCenterY}" text-anchor="start" dominant-baseline="central" font-size="20" font-weight="700" fill="${palette.headerText}">${escapeXml(displayLayerName)}</text>
+    ${keyboardName ? `<text x="${logicalWidth - paddingX}" y="${badgeCenterY}" text-anchor="end" dominant-baseline="central" font-size="12" font-weight="600" fill="${palette.headerSubtext}">${escapeXml(keyboardName)}</text>` : ''}
+    <line x1="${paddingX}" y1="${headerHeight - 8}" x2="${logicalWidth - paddingX}" y2="${headerHeight - 8}" stroke="${palette.divider}" stroke-width="1" />
+    ${keysMarkup}
+  </g>`
+}
+
+/**
+ * Render a single keyboard layer as a self-contained vector SVG string.
+ */
+export function renderLayerToSvg ({
+  layout,
+  bindings,
+  layerIndex,
+  layerName,
+  sources,
+  keyboardName = '',
+  theme = 'light',
+  transparent = false
+}) {
+  const palette = EXPORT_PALETTES[theme] || EXPORT_PALETTES.light
+  const metrics = getLayerMetrics(layout)
+  const { logicalWidth, logicalHeight } = metrics
+
+  const bgRect = transparent
+    ? ''
+    : `<rect x="0" y="0" width="${logicalWidth}" height="${logicalHeight}" fill="${palette.background}" />`
+
+  const group = buildLayerSvgGroup({
+    layout,
+    bindings,
+    layerIndex,
+    layerName,
+    sources,
+    keyboardName,
+    palette,
+    metrics,
+    offsetY: 0
+  })
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${logicalWidth}" height="${logicalHeight}" viewBox="0 0 ${logicalWidth} ${logicalHeight}" font-family="Quicksand, sans-serif">
+  ${bgRect}
+  ${group}
+</svg>`
+}
+
+/**
+ * Render multiple layers stacked vertically into one combined vector SVG string.
+ */
+export function renderCombinedLayersToSvg ({
+  layout,
+  keymap,
+  selectedLayerIndices,
+  sources,
+  keyboardName = '',
+  theme = 'light',
+  transparent = false
+}) {
+  const indices = selectedLayerIndices?.length
+    ? selectedLayerIndices
+    : keymap.layers.map((_, i) => i)
+
+  const palette = EXPORT_PALETTES[theme] || EXPORT_PALETTES.light
+  const metrics = getLayerMetrics(layout)
+  const layerGap = 16
+  const totalWidth = metrics.logicalWidth
+  const totalHeight = metrics.logicalHeight * indices.length + layerGap * Math.max(0, indices.length - 1)
+
+  const bgRect = transparent
+    ? ''
+    : `<rect x="0" y="0" width="${totalWidth}" height="${totalHeight}" fill="${palette.background}" />`
+
+  const groups = indices.map((layerIndex, idx) =>
+    buildLayerSvgGroup({
+      layout,
+      bindings: keymap.layers[layerIndex] || [],
+      layerIndex,
+      layerName: keymap.layer_names[layerIndex] || `Layer ${layerIndex}`,
+      sources,
+      keyboardName,
+      palette,
+      metrics,
+      offsetY: idx * (metrics.logicalHeight + layerGap)
+    })
+  ).join('\n  ')
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${totalWidth}" height="${totalHeight}" viewBox="0 0 ${totalWidth} ${totalHeight}" font-family="Quicksand, sans-serif">
+  ${bgRect}
+  ${groups}
+</svg>`
 }

@@ -15,7 +15,7 @@ import GitHubLink from './GitHubLink'
 import Loader from './Common/Loader'
 import github from './Pickers/Github/api'
 import Icon from './Common/Icon'
-import ExportPdfModal from './export/ExportPdfModal'
+import ExportModal from './export/ExportModal'
 import { generateKeymapDts } from './zmk/generator'
 
 const THEME_STORAGE_KEY = 'keymap_editor_theme'
@@ -167,8 +167,8 @@ function App () {
                   className="btn btn-primary"
                   onClick={() => setExportModalOpen(true)}
                 >
-                  <Icon name="file-pdf" />
-                  <span>Export PDF</span>
+                  <Icon name="file-export" />
+                  <span>Export</span>
                 </button>
                 <button
                   type="button"
@@ -234,7 +234,7 @@ function App () {
         </main>
 
         {exportModalOpen && layout && activeKeymap && exportSources && (
-          <ExportPdfModal
+          <ExportModal
             layout={layout}
             keymap={activeKeymap}
             sources={exportSources}

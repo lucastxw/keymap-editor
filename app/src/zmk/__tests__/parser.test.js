@@ -6,6 +6,7 @@ import {
   parseKeymapDts,
   parseLayoutJson
 } from '../parser'
+import { DEMO_PRESETS, loadPreset } from '../presets'
 
 describe('parseKeyBinding & encodeKeyBinding', () => {
   it('parses nested modifier calls and encodes them back identically', () => {
@@ -110,5 +111,17 @@ describe('parseLayoutJson & generateFallbackLayout', () => {
     const layout = generateFallbackLayout(38)
     expect(layout).toHaveLength(38)
     expect(layout[0]).toMatchObject({ row: 0, col: 0, x: 0, y: 0 })
+  })
+})
+
+describe('DEMO_PRESETS', () => {
+  it('loads all built-in neutral presets cleanly', () => {
+    expect(DEMO_PRESETS.length).toBeGreaterThanOrEqual(2)
+    for (const preset of DEMO_PRESETS) {
+      const loaded = loadPreset(preset.id)
+      expect(loaded.layout.length).toBeGreaterThan(0)
+      expect(loaded.keymap.layers.length).toBeGreaterThan(0)
+      expect(loaded.keymap.layers[0].length).toBe(loaded.layout.length)
+    }
   })
 })

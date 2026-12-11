@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { computeLayoutBounds, formatBindingDisplay } from '../layerRenderer'
+import {
+  computeLayoutBounds,
+  formatBindingDisplay,
+  renderCombinedLayersToSvg,
+  renderLayerToSvg
+} from '../layerRenderer'
 import zmkBehaviors from '../../zmk/data/zmk-behaviors.json'
 import zmkKeycodes from '../../zmk/data/zmk-keycodes.json'
 import keyBy from 'lodash/keyBy'
@@ -44,5 +49,64 @@ describe('computeLayoutBounds', () => {
     ])
     expect(bounds.width).toBeGreaterThan(350)
     expect(bounds.height).toBeGreaterThan(250)
+  })
+})
+
+describe('SVG rendering', () => {
+  const layout = [
+    { x: 0, y: 0, u: 1, h: 1 },
+    { x: 1, y: 0, u: 1, h: 1, r: 15, rx: 1, ry: 0 }
+  ]
+  const bindings = [
+    { value: '&studio_unlock', params: [] },
+    { value: '&kp', params: [{ value: 'A', params: [] }] }
+  ]
+
+  it('renders opaque and transparent SVGs with escaped XML and shrunk long behavior labels', () => {
+    const opaqueSvg = renderLayerToSvg({
+      layout,
+      bindings,
+      layerIndex: 0,
+      layerName: 'Base',
+      sources,
+      keyboardName: 'Corne',
+      theme: 'dark',
+      transparent: false
+    })
+    expect(opaqueSvg).toContain('<rect x="0" y="0"')
+    expect(opaqueSvg).toContain('fill="#181c23"')
+    expect(opaqueSvg).toContain('&amp;studio_unlock')
+    expect(opaqueSvg).toContain('font-size="6.5"')
+    expect(opaqueSvg).toContain('rotate(15')
+
+    const transparentSvg = renderLayerToSvg({
+      layout,
+      bindings,
+      layerIndex: 0,
+      layerName: 'Base',
+      sources,
+      keyboardName: 'Corne',
+      theme: 'dark',
+      transparent: true
+    })
+    expect(transparentSvg).not.toContain('fill="#181c23"')
+    expect(transparentSvg).toContain('Base')
+  })
+
+  it('renders combined multi-layer SVG', () => {
+    const combined = renderCombinedLayersToSvg({
+      layout,
+      keymap: {
+        layer_names: ['Base', 'Lower'],
+        layers: [bindings, bindings]
+      },
+      selectedLayerIndices: [0, 1],
+      sources,
+      keyboardName: 'Corne',
+      theme: 'light',
+      transparent: false
+    })
+    expect(combined).toContain('Base')
+    expect(combined).toContain('Lower')
   })
 })

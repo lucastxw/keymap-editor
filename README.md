@@ -16,13 +16,13 @@ A browser-based WYSIWYG editor for [ZMK Firmware](https://zmk.dev) keymaps, mode
   - Updated `&bt` (`BT_CLR_ALL`, `BT_DISC`), `&out` (`OUT_NONE`, corrected `OUT_BLE`/`OUT_USB` descriptions), `&rgb_ug` (`RGB_ON`, `RGB_OFF`), and `keys.h` keycodes (`GLOBE`, `C_SUBTITLES`, `SYSTEM_POWER`, `SYSTEM_SLEEP`, `SYSTEM_WAKE_UP`).
   - Client-side `.keymap` devicetree parser & generator supporting `#define` layer constants, nested modifier calls (e.g. `LA(LC(TAB))`), custom behaviors, `display-name` (with legacy `label` fallback), and surgical DTS updates that preserve surrounding `combos`, `behaviors`, `macros`, and `conditional_layers`.
 - **Standalone Static Web App (GitHub Pages Ready)**
-  - **Demo Presets:** Built-in TOTEM (38-key) and Corne (42-key) keymaps.
-  - **Public GitHub Repo Loader:** Load any public `owner/repo` directly in the browser (e.g., `lucastxw/zmk-config-totem`).
+  - **Demo Presets:** Built-in Corne (42-key) and 36-key Split (3x5+3) keymaps.
+  - **Public GitHub Repo Loader:** Load any public `owner/repo` directly in the browser (e.g., `nickcoutsos/keymap-editor-demo-crkbd`).
   - **Local Files & Paste:** Load `.keymap` / `keymap.json` and optional `info.json` / `<keyboard>.json` layout files, edit visually, and download or copy the updated `.keymap`.
   - **Light / Dark / System Theme:** Automatic `prefers-color-scheme` support with manual toggle.
 - **Layer Image & Multi-Page PDF Export**
-  - Render each layer as a high-DPI image matching the web UI, complete with the **layer number badge**, **layer name**, and **keyboard layout** (including rotated keys).
-  - Export selected layers into a multi-page PDF (1 layer/page Landscape or 2 layers/page Portrait, in Light or Dark theme) or download individual layer PNGs.
+  - Render each layer as a crisp image matching the web UI, complete with the **layer number badge**, **layer name**, and **keyboard layout** (including rotated keys).
+  - Export as **PDF** (1 layer/page Landscape or 2 layers/page Portrait), **PNG** (opaque or transparent background), **JPEG**, **WebP** (opaque or transparent), or vector **SVG** (opaque or transparent), in Light or Dark image themes, either as a combined sheet or individual files per layer.
 
 ## Local Development
 

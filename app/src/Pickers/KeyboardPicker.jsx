@@ -46,7 +46,7 @@ function KeyboardPicker ({ onSelect }) {
   const [presetId, setPresetId] = useState(DEMO_PRESETS[0].id)
 
   // Public GitHub state
-  const [repoInput, setRepoInput] = useState('lucastxw/zmk-config-totem')
+  const [repoInput, setRepoInput] = useState('')
   const [branches, setBranches] = useState([])
   const [selectedBranch, setSelectedBranch] = useState('')
   const [loadingRepo, setLoadingRepo] = useState(false)
@@ -231,7 +231,7 @@ function KeyboardPicker ({ onSelect }) {
               value={repoInput}
               onChange={e => setRepoInput(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') handleLoadPublicRepo() }}
-              placeholder="owner/zmk-config"
+              placeholder="nickcoutsos/keymap-editor-demo-crkbd"
             />
           </div>
           {branches.length > 0 && (
