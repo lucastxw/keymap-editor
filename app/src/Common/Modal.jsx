@@ -9,56 +9,67 @@ export default function Modal ({
   closedBy = 'any'
 }) {
   const dialogRef = useRef(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
 
-    if (!dialog.open) {
-      dialog.showModal()
-    }
+    let active = true
 
     const handleClose = () => {
-      onClose?.()
+      if (!active || dialog.open) return
+      onCloseRef.current?.()
     }
 
     dialog.addEventListener('close', handleClose)
 
-    // Progressive enhancement fallback for browsers without `closedby` support (e.g. Safari)
-    let cleanupOutside = null
-    if (closedBy === 'any' && !('closedBy' in HTMLDialogElement.prototype)) {
-      const isOutside = (e) => {
-        const r = dialog.getBoundingClientRect()
-        return (
-          e.clientX < r.left ||
-          e.clientX > r.right ||
-          e.clientY < r.top ||
-          e.clientY > r.bottom
-        )
-      }
-      let pressedOutside = false
-      const onPointerDown = (e) => { pressedOutside = isOutside(e) }
-      const onPointerUp = (e) => {
-        if (pressedOutside && isOutside(e)) {
-          dialog.close()
-        }
-      }
-      dialog.addEventListener('pointerdown', onPointerDown)
-      dialog.addEventListener('pointerup', onPointerUp)
-      cleanupOutside = () => {
-        dialog.removeEventListener('pointerdown', onPointerDown)
-        dialog.removeEventListener('pointerup', onPointerUp)
-      }
+    if (!dialog.open) {
+      dialog.showModal()
     }
 
     return () => {
+      active = false
       dialog.removeEventListener('close', handleClose)
-      cleanupOutside?.()
       if (dialog.open) {
         dialog.close()
       }
     }
-  }, [onClose, closedBy])
+  }, [])
+
+  // Progressive enhancement fallback for browsers without `closedby` support (e.g. Safari)
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog || closedBy !== 'any' || 'closedBy' in HTMLDialogElement.prototype) {
+      return
+    }
+
+    const isOutside = (e) => {
+      const r = dialog.getBoundingClientRect()
+      return (
+        e.clientX < r.left ||
+        e.clientX > r.right ||
+        e.clientY < r.top ||
+        e.clientY > r.bottom
+      )
+    }
+
+    let pressedOutside = false
+    const onPointerDown = (e) => { pressedOutside = isOutside(e) }
+    const onPointerUp = (e) => {
+      if (pressedOutside && isOutside(e) && dialog.open) {
+        dialog.close()
+      }
+    }
+
+    dialog.addEventListener('pointerdown', onPointerDown)
+    dialog.addEventListener('pointerup', onPointerUp)
+    return () => {
+      dialog.removeEventListener('pointerdown', onPointerDown)
+      dialog.removeEventListener('pointerup', onPointerUp)
+    }
+  }, [closedBy])
 
   return (
     <dialog

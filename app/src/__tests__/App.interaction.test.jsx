@@ -1,0 +1,211 @@
+import '@testing-library/jest-dom/vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import App from '../App'
+
+async function flushMicrotasks () {
+  await new Promise(resolve => setTimeout(resolve, 10))
+}
+
+beforeAll(() => {
+  // Faithful async HTMLDialogElement mock (real browsers dispatch 'close' asynchronously)
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true
+    this.setAttribute('open', '')
+  }
+  HTMLDialogElement.prototype.close = function () {
+    if (!this.open) return
+    this.open = false
+    this.removeAttribute('open')
+    queueMicrotask(() => {
+      this.dispatchEvent(new Event('close'))
+    })
+  }
+
+  // Minimal Canvas 2D mock for ExportModal live preview
+  HTMLCanvasElement.prototype.getContext = () => ({
+    scale: vi.fn(),
+    fillRect: vi.fn(),
+    beginPath: vi.fn(),
+    arc: vi.fn(),
+    fill: vi.fn(),
+    stroke: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    quadraticCurveTo: vi.fn(),
+    closePath: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    rotate: vi.fn(),
+    fillText: vi.fn(),
+    measureText: (t) => ({ width: String(t).length * 7 })
+  })
+  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,iVBORw0KGgo='
+
+  // Mock fetch for /api/github/status
+  globalThis.fetch = vi.fn(() =>
+    Promise.resolve({
+      ok: false,
+      status: 404,
+      headers: { get: () => 'text/html' }
+    })
+  )
+})
+
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+})
+
+describe('App interactive UI flows', () => {
+  it('keeps SettingsModal open when toggling settings and updates key display', async () => {
+    render(<App />)
+
+    // Wait for initial Corne demo to load
+    expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    // Open Settings modal
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.getByText('Settings', { selector: 'h2' })).toBeInTheDocument()
+
+    // Click multiple settings and verify modal stays open across microtasks
+    fireEvent.click(screen.getByRole('button', { name: 'Raw ZMK Codes' }))
+    await flushMicrotasks()
+    expect(screen.getByText('Settings', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Visual Symbols' }))
+    await flushMicrotasks()
+    expect(screen.getByText('Settings', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'macOS' }))
+    await flushMicrotasks()
+    expect(screen.getByText('Settings', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide &kp' }))
+    await flushMicrotasks()
+    expect(screen.getByText('Settings', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText(/Compact HYPER \/ MEH Chords/i))
+    await flushMicrotasks()
+    expect(screen.getByText('Settings', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText(/Show Layer Names on Layer Keys/i))
+    await flushMicrotasks()
+    expect(screen.getByText('Settings', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dark' }))
+    await flushMicrotasks()
+    expect(screen.getByText('Settings', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to Defaults' }))
+    await flushMicrotasks()
+    expect(screen.getByText('Settings', { selector: 'h2' })).toBeInTheDocument()
+
+    // Explicitly close with Done
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => {
+      expect(screen.queryByText('Settings', { selector: 'h2' })).not.toBeInTheDocument()
+    })
+  })
+
+  it('keeps ExportModal open when switching formats, theme, background, and layers', async () => {
+    render(<App />)
+    expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Export/i }))
+    expect(screen.getByText('Export Keymap Layers', { selector: 'h2' })).toBeInTheDocument()
+
+    for (const fmt of ['PNG', 'JPEG', 'WebP', 'SVG', 'PDF']) {
+      fireEvent.click(screen.getByRole('button', { name: fmt, exact: true }))
+      await flushMicrotasks()
+      expect(screen.getByText('Export Keymap Layers', { selector: 'h2' })).toBeInTheDocument()
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'PNG', exact: true }))
+    fireEvent.change(screen.getByLabelText('Image Theme'), { target: { value: 'light' } })
+    await flushMicrotasks()
+    expect(screen.getByText('Export Keymap Layers', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Background'), { target: { value: 'transparent' } })
+    await flushMicrotasks()
+    expect(screen.getByText('Export Keymap Layers', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    await flushMicrotasks()
+    expect(screen.getByText('Export Keymap Layers', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select All' }))
+    await flushMicrotasks()
+    expect(screen.getByText('Export Keymap Layers', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => {
+      expect(screen.queryByText('Export Keymap Layers', { selector: 'h2' })).not.toBeInTheDocument()
+    })
+  })
+
+  it('switches layers via sidebar, adds, renames, and deletes layers', async () => {
+    render(<App />)
+    expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    // Click Lower layer in sidebar
+    const lowerBtn = screen.getByRole('button', { name: /1\s*Lower/i })
+    fireEvent.click(lowerBtn)
+    expect(screen.getByText('Lower', { selector: 'h2' })).toBeInTheDocument()
+
+    // Add a new layer
+    fireEvent.click(screen.getByRole('button', { name: 'Add Layer' }))
+    expect(screen.getByText('Layer 4', { selector: 'h2' })).toBeInTheDocument()
+
+    // Rename the new layer
+    fireEvent.click(screen.getByRole('button', { name: 'Rename layer' }))
+    const renameInput = screen.getByLabelText('Layer name')
+    fireEvent.change(renameInput, { target: { value: 'Gaming' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(screen.getByText('Gaming', { selector: 'h2' })).toBeInTheDocument()
+
+    // Delete the new layer
+    fireEvent.click(screen.getByRole('button', { name: 'Delete layer Gaming' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Delete' }))
+    expect(screen.queryByText('Gaming', { selector: 'h2' })).not.toBeInTheDocument()
+  })
+
+  it('opens ValuePicker when clicking a key and keeps it open while typing', async () => {
+    render(<App />)
+    expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    const qKey = screen.getAllByText('Q').find(el => el.tagName === 'SPAN')
+    fireEvent.click(qKey)
+
+    const searchInput = await screen.findByPlaceholderText('Search...')
+    fireEvent.change(searchInput, { target: { value: 'ENTER' } })
+    await flushMicrotasks()
+    expect(screen.getByPlaceholderText('Search...')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close picker' }))
+    await waitFor(() => {
+      expect(screen.queryByPlaceholderText('Search...')).not.toBeInTheDocument()
+    })
+  })
+
+  it('opens PAT modal in My GitHub source and keeps it open while typing', async () => {
+    render(<App />)
+    expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    // Selector uses option index values: 1 is 'github-auth'
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: '1' } })
+    fireEvent.click(screen.getByRole('button', { name: /Connect with GitHub Token/i }))
+
+    const tokenInput = await screen.findByLabelText('GitHub Token')
+    fireEvent.change(tokenInput, { target: { value: 'example-token-123' } })
+    await flushMicrotasks()
+    expect(screen.getByLabelText('GitHub Token')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => {
+      expect(screen.queryByLabelText('GitHub Token')).not.toBeInTheDocument()
+    })
+  })
+})

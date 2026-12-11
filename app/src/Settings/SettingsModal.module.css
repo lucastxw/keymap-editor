@@ -1,9 +1,12 @@
 .modal {
-  padding: 20px 22px;
+  padding: 16px 20px;
   width: min(92vw, 620px);
+  max-height: 86vh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
+  box-sizing: border-box;
 }
 
 .header {

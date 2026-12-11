@@ -188,6 +188,9 @@ function App () {
     setTheme(prev => (prev === 'system' ? 'light' : prev === 'light' ? 'dark' : 'system'))
   }, [])
 
+  const handleCloseExportModal = useCallback(() => setExportModalOpen(false), [])
+  const handleCloseSettingsModal = useCallback(() => setSettingsModalOpen(false), [])
+
   return (
     <SettingsContext.Provider value={settings}>
       <div className="app-shell">
@@ -310,7 +313,7 @@ function App () {
             sources={exportSources}
             keyboardName={sourceOther?.keyboardName || 'ZMK Keyboard'}
             activeLayer={activeLayer}
-            onClose={() => setExportModalOpen(false)}
+            onClose={handleCloseExportModal}
           />
         )}
 
@@ -321,7 +324,7 @@ function App () {
             theme={theme}
             onThemeChange={setTheme}
             sources={exportSources}
-            onClose={() => setSettingsModalOpen(false)}
+            onClose={handleCloseSettingsModal}
           />
         )}
       </Loader>
