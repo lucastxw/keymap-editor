@@ -16,7 +16,8 @@ import Loader from './Common/Loader'
 import github from './Pickers/Github/api'
 import Icon from './Common/Icon'
 import ExportModal from './export/ExportModal'
-import { generateKeymapDts } from './zmk/generator'
+import { generateKeymapDts, generateKeymapJson } from './zmk/generator'
+import { commitKeymapToRepo } from './zmk/githubAuth'
 
 const THEME_STORAGE_KEY = 'keymap_editor_theme'
 
@@ -29,6 +30,7 @@ function App () {
   const [editingKeymap, setEditingKeymap] = useState(null)
   const [activeLayer, setActiveLayer] = useState(0)
   const [saving, setSaving] = useState(false)
+  const [commitStatus, setCommitStatus] = useState(null)
   const [copied, setCopied] = useState(false)
   const [exportModalOpen, setExportModalOpen] = useState(false)
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || 'system')
@@ -53,6 +55,39 @@ function App () {
   }, [activeKeymap])
 
   const handleCommitChanges = useCallback(async () => {
+    if (source === 'github-auth' && sourceOther?.githubToken && sourceOther?.repo && sourceOther?.branch) {
+      setSaving(true)
+      setCommitStatus(null)
+      try {
+        const isJson = sourceOther.fileName?.endsWith('.json')
+        const content = isJson
+          ? generateKeymapJson(layout, editingKeymap)
+          : generateKeymapDts(layout, editingKeymap, sourceOther.rawDts)
+
+        await commitKeymapToRepo({
+          repo: sourceOther.repo,
+          branch: sourceOther.branch,
+          filePath: sourceOther.filePath,
+          content,
+          token: sourceOther.githubToken
+        })
+        setKeymap(editingKeymap)
+        setEditingKeymap(null)
+        if (!isJson) {
+          setSourceOther(prev => ({ ...prev, rawDts: content }))
+        }
+        setCommitStatus({ type: 'success', text: `Committed changes to ${sourceOther.repo} (${sourceOther.branch}).` })
+      } catch (err) {
+        setCommitStatus({
+          type: 'error',
+          text: err.response?.data?.message || err.message || 'Failed to commit changes.'
+        })
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+
     if (!sourceOther?.github) return
     const { repository, branch } = sourceOther.github
 
@@ -64,7 +99,7 @@ function App () {
     } finally {
       setSaving(false)
     }
-  }, [layout, editingKeymap, sourceOther])
+  }, [source, layout, editingKeymap, sourceOther])
 
   const handleKeyboardSelected = useCallback(event => {
     if (!event || typeof event !== 'object') return
@@ -75,6 +110,7 @@ function App () {
     setLayout(nextLayout)
     setKeymap(nextKeymap)
     setEditingKeymap(null)
+    setCommitStatus(null)
     setActiveLayer(0)
   }, [])
 
@@ -198,12 +234,12 @@ function App () {
                     Save Local
                   </button>
                 )}
-                {source === 'github' && (
+                {(source === 'github' || source === 'github-auth') && (
                   <button
                     type="button"
                     className="btn btn-primary"
                     title="Commit keymap changes to GitHub repository"
-                    disabled={!editingKeymap}
+                    disabled={!editingKeymap || saving}
                     onClick={handleCommitChanges}
                   >
                     {saving ? 'Saving' : 'Commit Changes'}
@@ -216,6 +252,11 @@ function App () {
         </header>
 
         <main className="app-main">
+          {commitStatus && (
+            <div className={`status-banner ${commitStatus.type === 'error' ? 'error' : ''}`}>
+              {commitStatus.text}
+            </div>
+          )}
           {sourceOther?.layoutWarning && (
             <div className="status-banner">{sourceOther.layoutWarning}</div>
           )}

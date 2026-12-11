@@ -1,15 +1,26 @@
 import compact from 'lodash/compact'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import PropTypes from 'prop-types'
 
 import * as config from '../config'
 import { loadLayout } from '../layout'
 import { loadKeymap } from '../keymap'
 import Selector from '../Common/Selector'
+import Icon from '../Common/Icon'
 import GithubPicker from './Github/Picker'
 import Modal from '../Common/Modal'
 import { DEMO_PRESETS, loadPreset } from '../zmk/presets'
 import { fetchPublicRepoInfo, fetchPublicRepoKeymap } from '../zmk/githubPublic'
+import {
+  beginOAuthLogin,
+  checkOAuthAvailable,
+  extractOAuthTokenFromHash,
+  fetchAuthenticatedUser,
+  fetchRepoBranches,
+  fetchUserRepos,
+  getStoredGitHubToken,
+  setStoredGitHubToken
+} from '../zmk/githubAuth'
 import {
   generateFallbackLayout,
   parseKeymapDts,
@@ -19,7 +30,8 @@ import {
 
 const sourceChoices = compact([
   { id: 'demo', name: 'Demo Presets' },
-  { id: 'github-public', name: 'GitHub Repo (Public)' },
+  { id: 'github-auth', name: 'My GitHub (Private & Public)' },
+  { id: 'github-public', name: 'GitHub Repo (Public URL)' },
   { id: 'file', name: 'Local Files (.keymap / .json)' },
   { id: 'clipboard', name: 'Paste .keymap' },
   config.enableLocal ? { id: 'local', name: 'Local Server' } : null,
@@ -27,9 +39,10 @@ const sourceChoices = compact([
 ])
 
 const savedSource = localStorage.getItem('selectedSource')
-const defaultSource = sourceChoices.some(s => s.id === savedSource)
-  ? savedSource
-  : 'demo'
+const initialTokenFromHash = extractOAuthTokenFromHash()
+const defaultSource = initialTokenFromHash
+  ? 'github-auth'
+  : (sourceChoices.some(s => s.id === savedSource) ? savedSource : 'demo')
 
 const inputStyle = {
   padding: '6px 10px',
@@ -51,6 +64,20 @@ function KeyboardPicker ({ onSelect }) {
   const [selectedBranch, setSelectedBranch] = useState('')
   const [loadingRepo, setLoadingRepo] = useState(false)
   const [repoError, setRepoError] = useState(null)
+
+  // Authenticated GitHub state (OAuth + PAT)
+  const [ghToken, setGhToken] = useState(() => initialTokenFromHash || getStoredGitHubToken())
+  const [oauthAvailable, setOauthAvailable] = useState(false)
+  const [ghUser, setGhUser] = useState(null)
+  const [userRepos, setUserRepos] = useState([])
+  const [repoFilter, setRepoFilter] = useState('')
+  const [authRepo, setAuthRepo] = useState(() => localStorage.getItem('keymap_editor_auth_repo') || '')
+  const [authBranches, setAuthBranches] = useState([])
+  const [authBranch, setAuthBranch] = useState('')
+  const [authLoading, setAuthLoading] = useState(false)
+  const [authError, setAuthError] = useState(null)
+  const [patModalOpen, setPatModalOpen] = useState(false)
+  const [patInput, setPatInput] = useState('')
 
   // File / Paste state
   const [pasteModalOpen, setPasteModalOpen] = useState(false)
@@ -80,6 +107,10 @@ function KeyboardPicker ({ onSelect }) {
   }, [emitSelection])
 
   useEffect(() => {
+    checkOAuthAvailable().then(setOauthAvailable)
+  }, [])
+
+  useEffect(() => {
     localStorage.setItem('selectedSource', source)
     if (source === 'demo') {
       emitSelection('demo', loadPreset(presetId))
@@ -87,6 +118,132 @@ function KeyboardPicker ({ onSelect }) {
       fetchLocalKeyboard()
     }
   }, [source, presetId, emitSelection, fetchLocalKeyboard])
+
+  // Load authenticated user + repo list when ghToken is present and github-auth is active
+  useEffect(() => {
+    if (source !== 'github-auth' || !ghToken) return
+    let cancelled = false
+    setAuthLoading(true)
+    setAuthError(null)
+
+    Promise.all([fetchAuthenticatedUser(ghToken), fetchUserRepos(ghToken)])
+      .then(([user, repos]) => {
+        if (cancelled) return
+        setGhUser(user)
+        setUserRepos(repos)
+
+        const persistedExists = repos.some(r => r.full_name === authRepo)
+        const nextRepo = persistedExists ? authRepo : (repos[0]?.full_name || '')
+        if (nextRepo && nextRepo !== authRepo) {
+          setAuthRepo(nextRepo)
+        }
+      })
+      .catch(err => {
+        if (cancelled) return
+        if (err.response?.status === 401) {
+          setStoredGitHubToken('')
+          setGhToken('')
+          setGhUser(null)
+          setUserRepos([])
+          setAuthError('GitHub session expired or token is invalid. Please sign in again.')
+        } else {
+          setAuthError(err.response?.data?.message || err.message || 'Failed to load GitHub account.')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAuthLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [source, ghToken]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load branches when authRepo changes
+  useEffect(() => {
+    if (source !== 'github-auth' || !ghToken || !authRepo) return
+    let cancelled = false
+    localStorage.setItem('keymap_editor_auth_repo', authRepo)
+    setAuthLoading(true)
+    setAuthError(null)
+
+    fetchRepoBranches(authRepo, ghToken)
+      .then(branchList => {
+        if (cancelled) return
+        setAuthBranches(branchList)
+        const repoMeta = userRepos.find(r => r.full_name === authRepo)
+        const defaultBranch = repoMeta?.default_branch
+        const nextBranch = branchList.includes(defaultBranch)
+          ? defaultBranch
+          : (branchList[0] || '')
+        setAuthBranch(nextBranch)
+      })
+      .catch(err => {
+        if (!cancelled) {
+          setAuthError(err.response?.data?.message || err.message || 'Failed to load branches.')
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAuthLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [source, ghToken, authRepo, userRepos])
+
+  const loadAuthenticatedRepoKeymap = useCallback(async (repoFullName, branchName) => {
+    if (!ghToken || !repoFullName || !branchName) return
+    setAuthLoading(true)
+    setAuthError(null)
+    try {
+      const loaded = await fetchPublicRepoKeymap(repoFullName, branchName, ghToken)
+      emitSelection('github-auth', {
+        ...loaded,
+        githubToken: ghToken
+      })
+    } catch (err) {
+      setAuthError(err.response?.data?.message || err.message || 'Failed to load keymap from repo.')
+    } finally {
+      setAuthLoading(false)
+    }
+  }, [ghToken, emitSelection])
+
+  // Auto-load keymap when authRepo + authBranch resolve
+  useEffect(() => {
+    if (source !== 'github-auth' || !ghToken || !authRepo || !authBranch) return
+    loadAuthenticatedRepoKeymap(authRepo, authBranch)
+  }, [source, ghToken, authRepo, authBranch, loadAuthenticatedRepoKeymap])
+
+  const filteredRepoChoices = useMemo(() => {
+    const q = repoFilter.trim().toLowerCase()
+    return userRepos
+      .filter(r => !q || r.full_name.toLowerCase().includes(q))
+      .map(r => ({
+        id: r.full_name,
+        name: r.private ? `${r.full_name} (Private)` : r.full_name
+      }))
+  }, [userRepos, repoFilter])
+
+  const handleSavePat = useCallback(() => {
+    const trimmed = patInput.trim()
+    if (!trimmed) return
+    setStoredGitHubToken(trimmed)
+    setGhToken(trimmed)
+    setPatInput('')
+    setPatModalOpen(false)
+  }, [patInput])
+
+  const handleLogout = useCallback(() => {
+    setStoredGitHubToken('')
+    setGhToken('')
+    setGhUser(null)
+    setUserRepos([])
+    setAuthRepo('')
+    setAuthBranches([])
+    setAuthBranch('')
+    setAuthError(null)
+  }, [])
 
   const handleLoadPublicRepo = useCallback(async (branchOverride) => {
     setLoadingRepo(true)
@@ -218,6 +375,95 @@ function KeyboardPicker ({ onSelect }) {
         />
       )}
 
+      {source === 'github-auth' && (
+        <>
+          {!ghToken ? (
+            <>
+              {oauthAvailable && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={beginOAuthLogin}
+                >
+                  <Icon collection="brands" name="github" />
+                  <span>Login with GitHub</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className={`btn ${oauthAvailable ? '' : 'btn-primary'}`}
+                onClick={() => setPatModalOpen(true)}
+              >
+                <Icon name="key" />
+                <span>{oauthAvailable ? 'Or Use Token (PAT)' : 'Connect with GitHub Token (PAT)'}</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <div style={{ display: 'inline-flex', flexDirection: 'column', gap: '3px' }}>
+                <label htmlFor="auth-repo-filter" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                  Filter Repos
+                </label>
+                <input
+                  id="auth-repo-filter"
+                  type="text"
+                  style={{ ...inputStyle, width: '130px' }}
+                  value={repoFilter}
+                  onChange={e => setRepoFilter(e.target.value)}
+                  placeholder="Filter..."
+                />
+              </div>
+
+              {filteredRepoChoices.length > 0 && (
+                <Selector
+                  id="auth-repo-select"
+                  label="Repository"
+                  value={authRepo}
+                  choices={filteredRepoChoices}
+                  onUpdate={val => setAuthRepo(val)}
+                />
+              )}
+
+              {authBranches.length > 0 && (
+                <Selector
+                  id="auth-branch-select"
+                  label="Branch"
+                  value={authBranch}
+                  choices={authBranches.map(b => ({ id: b, name: b }))}
+                  onUpdate={val => setAuthBranch(val)}
+                />
+              )}
+
+              <button
+                type="button"
+                className="btn"
+                disabled={authLoading || !authRepo || !authBranch}
+                onClick={() => loadAuthenticatedRepoKeymap(authRepo, authBranch)}
+                title="Reload keymap from GitHub"
+              >
+                <Icon name="sync" />
+              </button>
+
+              <button
+                type="button"
+                className="btn"
+                onClick={handleLogout}
+                title={ghUser ? `Signed in as @${ghUser.login}` : 'Log out'}
+              >
+                <Icon name="sign-out-alt" />
+                <span>{ghUser ? `@${ghUser.login}` : 'Log out'}</span>
+              </button>
+            </>
+          )}
+          {authLoading && (
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem' }}>Loading...</span>
+          )}
+          {authError && (
+            <span style={{ color: '#d9534f', fontSize: '0.82rem' }}>{authError}</span>
+          )}
+        </>
+      )}
+
       {source === 'github-public' && (
         <>
           <div style={{ display: 'inline-flex', flexDirection: 'column', gap: '3px' }}>
@@ -298,6 +544,47 @@ function KeyboardPicker ({ onSelect }) {
 
       {source === 'github' && (
         <GithubPicker onSelect={payload => emitSelection('github', payload)} />
+      )}
+
+      {patModalOpen && (
+        <Modal
+          ariaLabelledBy="pat-modal-title"
+          onClose={() => setPatModalOpen(false)}
+        >
+          <div style={{ padding: '18px 20px', width: 'min(88vw, 460px)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <h2 id="pat-modal-title" style={{ margin: 0, fontSize: '1.1rem' }}>
+              Connect with GitHub Personal Access Token
+            </h2>
+            <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+              Create a Fine-Grained Personal Access Token on GitHub scoped to your ZMK config repository (Contents: Read-only, or Read &amp; Write if you want to commit changes). Your token stays in your browser&apos;s local storage.
+            </p>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.85rem', fontWeight: 600 }}>
+              GitHub Token
+              <input
+                type="password"
+                style={inputStyle}
+                placeholder="github_pat_..."
+                value={patInput}
+                onChange={e => setPatInput(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') handleSavePat() }}
+                autoFocus
+              />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button type="button" className="btn" onClick={() => setPatModalOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!patInput.trim()}
+                onClick={handleSavePat}
+              >
+                Connect
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {pasteModalOpen && (

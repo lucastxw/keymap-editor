@@ -17,6 +17,7 @@ A browser-based WYSIWYG editor for [ZMK Firmware](https://zmk.dev) keymaps, mode
   - Client-side `.keymap` devicetree parser & generator supporting `#define` layer constants, nested modifier calls (e.g. `LA(LC(TAB))`), custom behaviors, `display-name` (with legacy `label` fallback), and surgical DTS updates that preserve surrounding `combos`, `behaviors`, `macros`, and `conditional_layers`.
 - **Standalone Static Web App (GitHub Pages Ready)**
   - **Demo Presets:** Built-in Corne (42-key) and 36-key Split (3x5+3) keymaps.
+  - **My GitHub (Private & Public):** 1-click **Login with GitHub** (via Cloudflare Pages Functions OAuth) or Fine-Grained Personal Access Token (PAT) to browse your public/private repos, load `.keymap` files, and commit changes back.
   - **Public GitHub Repo Loader:** Load any public `owner/repo` directly in the browser (e.g., `owner/zmk-config`).
   - **Local Files & Paste:** Load `.keymap` / `keymap.json` and optional `info.json` / `<keyboard>.json` layout files, edit visually, and download or copy the updated `.keymap`.
   - **Light / Dark / System Theme:** Automatic `prefers-color-scheme` support with manual toggle.
@@ -41,6 +42,17 @@ npm test         # Run frontend unit tests
 npm run build    # Build static app
 npm run deploy:pages  # Build and deploy to lucastxw.github.io
 ```
+
+## Deploying on Cloudflare Pages (with 1-Click GitHub Login)
+
+1. Connect this repository in **Cloudflare Pages** with:
+   - **Root directory:** `app`
+   - **Build command:** `npm run build`
+   - **Build output directory:** `dist`
+2. *(Optional, for 1-click **Login with GitHub** on private repos)*:
+   - Create a [GitHub OAuth App](https://github.com/settings/developers) with **Authorization callback URL** set to `https://app.example.com/api/github/authorize` (replace with your Cloudflare domain).
+   - Add `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in Cloudflare Pages **Settings → Environment variables**.
+   - The included [`app/functions/api/github/authorize.js`](app/functions/api/github/authorize.js) and [`app/functions/api/github/status.js`](app/functions/api/github/status.js) Pages Functions handle OAuth automatically. On static-only hosts without these secrets, the **Fine-Grained Token (PAT)** option still works for private repos.
 
 ## Credits & Attribution
 

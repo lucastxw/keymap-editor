@@ -8,6 +8,14 @@ import {
 
 const GITHUB_API = 'https://api.github.com'
 
+export function buildGitHubHeaders (token, extra = {}) {
+  const headers = { ...extra }
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+  return headers
+}
+
 export function parseRepoInput (input) {
   const trimmed = String(input || '').trim()
   const urlMatch = trimmed.match(/github\.com\/([^/]+)\/([^/#?]+)/i)
@@ -21,11 +29,12 @@ export function parseRepoInput (input) {
   throw new Error('Enter a GitHub repository as "owner/repo" or a full GitHub URL.')
 }
 
-export async function fetchPublicRepoInfo (repoInput) {
+export async function fetchPublicRepoInfo (repoInput, token) {
   const repo = parseRepoInput(repoInput)
+  const headers = buildGitHubHeaders(token)
   const [{ data: meta }, { data: branches }] = await Promise.all([
-    axios.get(`${GITHUB_API}/repos/${repo}`),
-    axios.get(`${GITHUB_API}/repos/${repo}/branches`)
+    axios.get(`${GITHUB_API}/repos/${repo}`, { headers }),
+    axios.get(`${GITHUB_API}/repos/${repo}/branches?per_page=100`, { headers })
   ])
 
   return {
@@ -35,11 +44,31 @@ export async function fetchPublicRepoInfo (repoInput) {
   }
 }
 
-export async function fetchPublicRepoKeymap (repoInput, branch) {
+async function fetchGitHubFileText (file, token) {
+  if (token && file.url) {
+    const res = await axios.get(file.url, {
+      headers: buildGitHubHeaders(token, { Accept: 'application/vnd.github.raw+json' }),
+      responseType: 'text',
+      transformResponse: [data => data]
+    })
+    return res.data
+  }
+
+  const res = await axios.get(file.download_url, {
+    responseType: 'text',
+    transformResponse: [data => data]
+  })
+  return res.data
+}
+
+export async function fetchPublicRepoKeymap (repoInput, branch, token) {
   const repo = parseRepoInput(repoInput)
   const refQuery = branch ? `?ref=${encodeURIComponent(branch)}` : ''
+  const headers = buildGitHubHeaders(token)
+
   const { data: configFiles } = await axios.get(
-    `${GITHUB_API}/repos/${repo}/contents/config${refQuery}`
+    `${GITHUB_API}/repos/${repo}/contents/config${refQuery}`,
+    { headers }
   )
 
   if (!Array.isArray(configFiles)) {
@@ -60,27 +89,24 @@ export async function fetchPublicRepoKeymap (repoInput, branch) {
     configFiles.find(f => f.type === 'file' && f.name === 'info.json') ||
     configFiles.find(f => f.type === 'file' && f.name.endsWith('.json') && f.name !== 'keymap.json')
 
-  const keymapResponse = await axios.get(keymapFile.download_url, {
-    responseType: 'text',
-    transformResponse: [data => data]
-  })
+  const keymapText = await fetchGitHubFileText(keymapFile, token)
 
   let keymap
   let rawDts = null
   if (keymapFile.name.endsWith('.keymap')) {
-    const parsed = parseKeymapDts(keymapResponse.data)
+    const parsed = parseKeymapDts(keymapText)
     keymap = parsed.keymap
     rawDts = parsed.rawDts
   } else {
-    keymap = parseKeymapJson(JSON.parse(keymapResponse.data))
+    keymap = parseKeymapJson(JSON.parse(keymapText))
   }
 
   let layout
   let layoutWarning = null
   if (layoutFile) {
     try {
-      const layoutResponse = await axios.get(layoutFile.download_url)
-      layout = parseLayoutJson(layoutResponse.data)
+      const layoutText = await fetchGitHubFileText(layoutFile, token)
+      layout = parseLayoutJson(JSON.parse(layoutText))
     } catch (err) {
       layoutWarning = `Could not parse ${layoutFile.name} (${err.message}); using auto-generated grid layout.`
       layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
@@ -93,6 +119,9 @@ export async function fetchPublicRepoKeymap (repoInput, branch) {
   return {
     keyboardName: `${repo} (${baseName})`,
     fileName: keymapFile.name,
+    filePath: keymapFile.path,
+    repo,
+    branch,
     layout,
     keymap,
     rawDts,
