@@ -17,7 +17,7 @@ A browser-based WYSIWYG editor for [ZMK Firmware](https://zmk.dev) keymaps, mode
   - Client-side `.keymap` devicetree parser & generator supporting `#define` layer constants, nested modifier calls (e.g. `LA(LC(TAB))`), custom behaviors, `display-name` (with legacy `label` fallback), and surgical DTS updates that preserve surrounding `combos`, `behaviors`, `macros`, and `conditional_layers`.
 - **Standalone Static Web App (GitHub Pages Ready)**
   - **Demo Presets:** Built-in Corne (42-key) and 36-key Split (3x5+3) keymaps.
-  - **Public GitHub Repo Loader:** Load any public `owner/repo` directly in the browser (e.g., `nickcoutsos/keymap-editor-demo-crkbd`).
+  - **Public GitHub Repo Loader:** Load any public `owner/repo` directly in the browser (e.g., `owner/zmk-config`).
   - **Local Files & Paste:** Load `.keymap` / `keymap.json` and optional `info.json` / `<keyboard>.json` layout files, edit visually, and download or copy the updated `.keymap`.
   - **Light / Dark / System Theme:** Automatic `prefers-color-scheme` support with manual toggle.
 - **Layer Image & Multi-Page PDF Export**

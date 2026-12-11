@@ -231,7 +231,7 @@ function KeyboardPicker ({ onSelect }) {
               value={repoInput}
               onChange={e => setRepoInput(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') handleLoadPublicRepo() }}
-              placeholder="nickcoutsos/keymap-editor-demo-crkbd"
+              placeholder="owner/zmk-config"
             />
           </div>
           {branches.length > 0 && (
