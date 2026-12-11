@@ -7,20 +7,23 @@
   color: var(--text-keycap);
   background-color: var(--bg-keycap);
   border: 1px solid var(--border-keycap);
+  box-shadow: 0 2px 0 var(--border-keycap);
   box-sizing: border-box;
   font-size: 110%;
-  border-radius: 6px;
+  border-radius: 7px;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
 }
 
 .key:hover {
   background-color: var(--hover-selection);
   border-color: var(--selection);
-  transition: 150ms;
+  box-shadow: 0 2px 0 var(--selection);
   z-index: 1;
 }
 
 .key:hover .code,
-.key:hover .behaviour-binding {
+.key:hover .behaviour-binding,
+.key:hover .empty-binding {
   color: white;
 }
 
@@ -29,11 +32,20 @@
 }
 
 .key[data-simple="true"] {
-  font-size: 140%;
+  font-size: 135%;
 }
 
 .key[data-long="true"] {
-  font-size: 62%;
+  font-size: 65%;
+}
+
+.params[data-is-root="true"][data-param-count="2"] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.15;
+  margin-top: 8px;
 }
 
 .params:not([data-is-root="true"])::before {
@@ -64,6 +76,7 @@
   min-width: 0.5em;
   text-align: center;
   border-radius: 4px;
+  font-weight: 700;
 }
 
 .code:hover {
@@ -79,16 +92,31 @@
   position: absolute;
   top: 0;
   left: 0;
-  font-size: 10px;
+  font-size: 9.5px;
   font-variant: small-caps;
   padding: 2px 4px;
-  opacity: 0.55;
+  opacity: 0.58;
+  transition: opacity 120ms ease;
+}
+
+.key[data-hide-badge="true"] .behaviour-binding {
+  opacity: 0;
+}
+
+.key[data-hide-badge="true"]:hover .behaviour-binding {
+  opacity: 0.9;
+}
+
+.empty-binding {
+  font-size: 0.85em;
+  opacity: 0.65;
+  pointer-events: none;
 }
 
 .behaviour-binding:hover {
   cursor: pointer;
   color: var(--hover-selection) !important;
   background-color: white;
-  border-radius: 5px 0;
+  border-radius: 6px 0;
   opacity: 1;
 }

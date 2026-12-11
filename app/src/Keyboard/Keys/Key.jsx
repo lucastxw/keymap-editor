@@ -3,9 +3,10 @@ import pick from 'lodash/pick'
 import PropTypes from 'prop-types'
 import { useContext, useState } from 'react'
 
-import { SearchContext } from '../../providers'
+import { SearchContext, SettingsContext } from '../../providers'
 import { getBehaviourParams } from '../../keymap'
 import { getKeyStyles } from '../../key-units'
+import { shouldShowBehaviorBadge } from '../../zmk/displayFormat'
 
 import KeyParamlist from './KeyParamlist'
 import * as keyPropTypes from './keyPropTypes'
@@ -23,6 +24,7 @@ import ValuePicker from '../../ValuePicker'
 
 function Key (props) {
   const { getSearchTargets, sources } = useContext(SearchContext)
+  const settings = useContext(SettingsContext)
   const { position, rotation, size } = props
   const { label, value, params = [], onUpdate } = props
   const [editing, setEditing] = useState(null)
@@ -69,6 +71,10 @@ function Key (props) {
     onUpdate(pick(updated, ['value', 'params']))
   }
 
+  const hideBadge = behaviour && !shouldShowBehaviorBadge(behaviour.code, settings)
+  const isTransparent = value === '&trans'
+  const isNone = value === '&none'
+
   return (
     <div
       className={styles.key}
@@ -77,6 +83,7 @@ function Key (props) {
       data-h={size.h}
       data-simple={isSimple(normalized)}
       data-long={isComplex(normalized, behaviourParams)}
+      data-hide-badge={hideBadge ? 'true' : undefined}
       style={positioningStyle}
     >
       {behaviour ? (
@@ -87,13 +94,25 @@ function Key (props) {
           {behaviour.code}
         </span>
       ) : null}
-      <KeyParamlist
-        root={true}
-        index={index}
-        params={behaviourParams}
-        values={normalized.params}
-        onSelect={handleSelectCode}
-      />
+      {behaviourParams.length > 0 ? (
+        <KeyParamlist
+          root={true}
+          index={index}
+          params={behaviourParams}
+          values={normalized.params}
+          onSelect={handleSelectCode}
+        />
+      ) : (
+        <span className={styles['empty-binding']}>
+          {settings.displayMode === 'raw'
+            ? value.replace(/^&/, '')
+            : isTransparent
+              ? '▽'
+              : isNone
+                ? '—'
+                : value.replace(/^&/, '')}
+        </span>
+      )}
       {editing && (
         <Modal
           ariaLabel={createPromptMessage(editing.param)}

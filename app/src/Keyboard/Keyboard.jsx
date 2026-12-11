@@ -6,17 +6,25 @@ import times from 'lodash/times'
 import PropTypes from 'prop-types'
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
+import Icon from '../Common/Icon'
 import KeyboardLayout from './KeyboardLayout'
 import LayerSelector from './LayerSelector'
 import { getKeyBoundingBox } from '../key-units'
 import { DefinitionsContext, SearchContext } from '../providers'
+import styles from './styles.module.css'
 
 function Keyboard (props) {
   const { layout, keymap, activeLayer: controlledLayer, onActiveLayerChange, onUpdate } = props
   const [internalLayer, setInternalLayer] = useState(0)
+  const [renaming, setRenaming] = useState(false)
+  const [renameValue, setRenameValue] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
   const activeLayer = controlledLayer !== undefined ? controlledLayer : internalLayer
 
   const setActiveLayer = useCallback(layer => {
+    setRenaming(false)
+    setConfirmDelete(false)
     setInternalLayer(layer)
     onActiveLayerChange?.(layer)
   }, [onActiveLayerChange])
@@ -110,8 +118,7 @@ function Keyboard (props) {
   const wrapperStyle = useMemo(() => ({
     width: `${Math.max(0, bounds.maxX - bounds.minX)}px`,
     height: `${Math.max(0, bounds.maxY - bounds.minY)}px`,
-    margin: '0 auto',
-    padding: '24px'
+    margin: '0 auto'
   }), [bounds])
 
   const handleCreateLayer = useCallback(() => {
@@ -135,15 +142,25 @@ function Keyboard (props) {
     onUpdate({ ...keymap, layers })
   }, [keymap, onUpdate])
 
-  const handleRenameLayer = useCallback(layerName => {
-    const layer_names = [
-      ...keymap.layer_names.slice(0, activeLayer),
-      layerName,
-      ...keymap.layer_names.slice(activeLayer + 1)
-    ]
+  const safeLayerIndex = Math.min(activeLayer, Math.max(0, (keymap.layers?.length || 1) - 1))
+  const activeLayerName = keymap.layer_names[safeLayerIndex] || `Layer ${safeLayerIndex}`
 
+  const startRename = useCallback(() => {
+    setRenameValue(activeLayerName)
+    setRenaming(true)
+    setConfirmDelete(false)
+  }, [activeLayerName])
+
+  const finishRename = useCallback(() => {
+    const nextName = renameValue.trim() || `Layer ${safeLayerIndex}`
+    const layer_names = [
+      ...keymap.layer_names.slice(0, safeLayerIndex),
+      nextName,
+      ...keymap.layer_names.slice(safeLayerIndex + 1)
+    ]
+    setRenaming(false)
     onUpdate({ ...keymap, layer_names })
-  }, [keymap, activeLayer, onUpdate])
+  }, [renameValue, safeLayerIndex, keymap, onUpdate])
 
   const handleDeleteLayer = useCallback(layerIndex => {
     if (keymap.layers.length <= 1) return
@@ -156,39 +173,145 @@ function Keyboard (props) {
 
     if (activeLayer > layers.length - 1) {
       setActiveLayer(Math.max(0, layers.length - 1))
+    } else {
+      setConfirmDelete(false)
     }
 
     onUpdate({ ...keymap, layers, layer_names })
   }, [keymap, activeLayer, setActiveLayer, onUpdate])
 
-  const safeLayerIndex = Math.min(activeLayer, Math.max(0, (keymap.layers?.length || 1) - 1))
-
   return (
-    <>
+    <div className={styles.workspace}>
       <LayerSelector
         layers={keymap.layer_names}
         activeLayer={safeLayerIndex}
         onSelect={setActiveLayer}
         onNewLayer={handleCreateLayer}
-        onRenameLayer={handleRenameLayer}
-        onDeleteLayer={handleDeleteLayer}
       />
-      <SearchContext.Provider value={{ getSearchTargets, sources }}>
-        <div style={{ overflowX: 'auto', paddingBottom: '12px' }}>
-          <div style={wrapperStyle}>
-            {isReady && (
-              <KeyboardLayout
-                data-layer={safeLayerIndex}
-                layout={layout}
-                offset={layoutOffset}
-                bindings={keymap.layers[safeLayerIndex] || []}
-                onUpdate={event => handleUpdateLayer(safeLayerIndex, event)}
-              />
+
+      <section className={styles.stage} aria-label={`Layer ${safeLayerIndex}: ${activeLayerName}`}>
+        <div className={styles['stage-header']}>
+          <div className={styles['stage-title-group']}>
+            <span className={styles['stage-badge']}>{safeLayerIndex}</span>
+
+            {renaming ? (
+              <form
+                onSubmit={e => {
+                  e.preventDefault()
+                  finishRename()
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              >
+                <input
+                  type="text"
+                  className={styles['stage-rename-input']}
+                  aria-label="Layer name"
+                  value={renameValue}
+                  onChange={e => setRenameValue(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Escape') setRenaming(false)
+                  }}
+                  autoFocus
+                />
+                <button type="submit" className="btn btn-primary">Save</button>
+                <button type="button" className="btn" onClick={() => setRenaming(false)}>Cancel</button>
+              </form>
+            ) : (
+              <>
+                <h2
+                  className={styles['stage-layer-name']}
+                  onClick={startRename}
+                  title="Click to rename layer"
+                >
+                  {activeLayerName}
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  onClick={startRename}
+                  title="Rename layer"
+                  aria-label="Rename layer"
+                >
+                  <Icon name="pen" />
+                </button>
+                <span className={styles['stage-meta']}>{layout.length} keys</span>
+              </>
+            )}
+          </div>
+
+          <div className={styles['stage-controls']}>
+            <button
+              type="button"
+              className="btn btn-icon"
+              disabled={safeLayerIndex === 0}
+              onClick={() => setActiveLayer(safeLayerIndex - 1)}
+              title="Previous layer"
+              aria-label="Previous layer"
+            >
+              <Icon name="chevron-left" />
+            </button>
+            <button
+              type="button"
+              className="btn btn-icon"
+              disabled={safeLayerIndex >= keymap.layers.length - 1}
+              onClick={() => setActiveLayer(safeLayerIndex + 1)}
+              title="Next layer"
+              aria-label="Next layer"
+            >
+              <Icon name="chevron-right" />
+            </button>
+
+            {keymap.layers.length > 1 && (
+              confirmDelete ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ borderColor: '#d9534f', color: '#d9534f' }}
+                    onClick={() => handleDeleteLayer(safeLayerIndex)}
+                  >
+                    Confirm Delete
+                  </button>
+                  <button type="button" className="btn" onClick={() => setConfirmDelete(false)}>
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  onClick={() => setConfirmDelete(true)}
+                  title={`Delete layer ${activeLayerName}`}
+                  aria-label={`Delete layer ${activeLayerName}`}
+                >
+                  <Icon name="trash-alt" />
+                </button>
+              )
             )}
           </div>
         </div>
-      </SearchContext.Provider>
-    </>
+
+        <SearchContext.Provider value={{ getSearchTargets, sources }}>
+          <div className={styles['keyboard-card']}>
+            <div style={wrapperStyle}>
+              {isReady && (
+                <KeyboardLayout
+                  data-layer={safeLayerIndex}
+                  layout={layout}
+                  offset={layoutOffset}
+                  bindings={keymap.layers[safeLayerIndex] || []}
+                  onUpdate={event => handleUpdateLayer(safeLayerIndex, event)}
+                />
+              )}
+            </div>
+          </div>
+        </SearchContext.Provider>
+
+        <p className={styles['stage-hint']}>
+          Click a key label to change its keycode • Click a key&apos;s top-left badge to change its behavior
+        </p>
+      </section>
+    </div>
   )
 }
 

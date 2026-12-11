@@ -1,131 +1,45 @@
 import PropTypes from 'prop-types'
-import { useCallback, useEffect, useRef, useState } from 'react'
 
 import Icon from '../Common/Icon'
 import styles from './styles.module.css'
 
-function stop (fn) {
-  return function (event) {
-    event.stopPropagation()
-    fn()
-  }
-}
-
-function onKey (mapping) {
-  return function (event) {
-    if (mapping[event.key]) {
-      mapping[event.key]()
-    }
-  }
-}
-
-function LayerSelector (props) {
-  const ref = useRef(null)
-  const { activeLayer, layers } = props
-  const { onSelect, onNewLayer, onRenameLayer, onDeleteLayer } = props
-  const [renaming, setRenaming] = useState(false)
-  const [editing, setEditing] = useState('')
-
-  const handleSelect = useCallback(layer => {
-    if (layer === activeLayer) {
-      setEditing(layers[activeLayer] || '')
-      setRenaming(true)
-      return
-    }
-
-    setRenaming(false)
-    onSelect(layer)
-  }, [layers, activeLayer, onSelect])
-
-  const handleDelete = useCallback((layerIndex, layerName) => {
-    if (layers.length <= 1) return
-    onDeleteLayer(layerIndex, layerName)
-  }, [layers.length, onDeleteLayer])
-
-  const finishEditing = useCallback(() => {
-    if (!renaming) return
-    const nextName = editing.trim() || `Layer ${activeLayer}`
-    setEditing('')
-    setRenaming(false)
-    onRenameLayer(nextName)
-  }, [editing, renaming, activeLayer, onRenameLayer])
-
-  const cancelEditing = useCallback(() => {
-    if (!renaming) return
-    setEditing('')
-    setRenaming(false)
-  }, [renaming])
-
-  const handleClickOutside = useCallback(event => {
-    const clickedOutside = ref.current && !ref.current.contains(event.target)
-    if (!clickedOutside) return
-    cancelEditing()
-  }, [cancelEditing])
-
-  useEffect(() => {
-    document.addEventListener('click', handleClickOutside)
-    return () => document.removeEventListener('click', handleClickOutside)
-  }, [handleClickOutside])
-
-  const focusInput = useCallback(node => {
-    if (node) {
-      node.focus()
-      node.select()
-    }
-  }, [])
-
+function LayerSelector ({ activeLayer, layers, onSelect, onNewLayer }) {
   return (
-    <div
-      className={styles['layer-selector']}
-      data-renaming={renaming}
-      ref={ref}
-    >
-      <p>Layers (click active to rename):</p>
-      <ul>
-        {layers.map((name, i) => (
-          <li
-            key={`layer-${i}`}
-            className={activeLayer === i ? styles.active : ''}
-            data-layer={i}
-            onClick={stop(() => handleSelect(i))}
-          >
-            <span className={styles.index}>{i}</span>
-            {(activeLayer === i && renaming) ? (
-              <input
-                ref={focusInput}
-                className={styles.name}
-                aria-label={`Rename layer ${i}`}
-                onChange={e => setEditing(e.target.value)}
-                onKeyDown={onKey({
-                  Enter: finishEditing,
-                  Escape: cancelEditing
-                })}
-                value={editing}
-              />
-            ) : (
-              <span className={styles.name}>
-                <span className={styles['name-text']}>{name}</span>
-                {layers.length > 1 && (
-                  <button
-                    type="button"
-                    className={styles.delete}
-                    title={`Delete layer ${name}`}
-                    aria-label={`Delete layer ${name}`}
-                    onClick={stop(() => handleDelete(i, name))}
-                  >
-                    <Icon name="times-circle" />
-                  </button>
-                )}
-              </span>
-            )}
-          </li>
-        ))}
-        <li onClick={onNewLayer} role="button" tabIndex={0} onKeyDown={onKey({ Enter: onNewLayer })}>
-          <Icon className={styles.index} name="plus" />
-          <span className={styles.name}>Add Layer</span>
-        </li>
+    <aside className={styles['layer-sidebar']} aria-label="Keyboard Layers">
+      <div className={styles['sidebar-header']}>
+        <h2 className={styles['sidebar-title']}>Layers</h2>
+        <span className={styles['sidebar-count']}>{layers.length}</span>
+      </div>
+
+      <ul className={styles['layer-list']}>
+        {layers.map((name, i) => {
+          const isActive = activeLayer === i
+          return (
+            <li key={`layer-${i}`}>
+              <button
+                type="button"
+                className={`${styles['layer-item']} ${isActive ? styles.active : ''}`}
+                data-layer={i}
+                aria-current={isActive ? 'true' : undefined}
+                onClick={() => onSelect(i)}
+              >
+                <span className={styles['layer-index']}>{i}</span>
+                <span className={styles['layer-name']}>{name || `Layer ${i}`}</span>
+              </button>
+            </li>
+          )
+        })}
       </ul>
-    </div>
+
+      <button
+        type="button"
+        className={styles['add-layer-btn']}
+        onClick={onNewLayer}
+      >
+        <Icon name="plus" />
+        <span>Add Layer</span>
+      </button>
+    </aside>
   )
 }
 
@@ -133,9 +47,7 @@ LayerSelector.propTypes = {
   layers: PropTypes.array.isRequired,
   activeLayer: PropTypes.number.isRequired,
   onSelect: PropTypes.func.isRequired,
-  onNewLayer: PropTypes.func.isRequired,
-  onRenameLayer: PropTypes.func.isRequired,
-  onDeleteLayer: PropTypes.func.isRequired
+  onNewLayer: PropTypes.func.isRequired
 }
 
 export default LayerSelector

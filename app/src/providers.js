@@ -1,4 +1,5 @@
-import { createContext } from "react";
+import { createContext } from 'react'
+import { DEFAULT_SETTINGS } from './settings'
 
 export const DefinitionsContext = createContext({
   keycodes: [],
@@ -8,3 +9,5 @@ export const DefinitionsContext = createContext({
 export const SearchContext = createContext({
   getSearchTargets: null
 })
+
+export const SettingsContext = createContext(DEFAULT_SETTINGS)

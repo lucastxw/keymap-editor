@@ -1,37 +1,78 @@
 import get from 'lodash/get'
 import PropTypes from 'prop-types'
+import { useContext } from 'react'
 
 import * as keyPropTypes from './keyPropTypes'
 import KeyValue from './KeyValue'
 import styles from './styles.module.css'
+import { SettingsContext } from '../../providers'
+import { detectModifierChord } from '../../zmk/displayFormat'
 
-function KeyParamlist(props) {
+function KeyParamlist (props) {
   const { index, params, values, onSelect, root } = props
+  const settings = useContext(SettingsContext)
+
   return (
     <span
       className={styles.params}
       data-is-root={!!root}
       data-param-count={params.length}
     >
-      {params.map((param, i) => (
-        <span key={`param-${i}`} className={styles.param}>
-          <KeyValue
-            index={index.indexOf(values[i])}
-            param={param}
-            value={get(values[i], 'value')}
-            source={get(values[i], 'source')}
-            onSelect={onSelect}
-          />
-          {get(values[i], 'source.params.length') > 0 ? (
-            <KeyParamlist
-              index={index}
-              params={get(values[i], 'source.params')}
-              values={get(values[i], 'params')}
+      {params.map((param, i) => {
+        const node = values[i]
+        const chordInfo = (settings.displayMode !== 'raw' && settings.compactModChords && node)
+          ? detectModifierChord(node)
+          : { chord: null, innerNode: node }
+
+        if (chordInfo.chord && chordInfo.innerNode) {
+          const inner = chordInfo.innerNode
+          return (
+            <span key={`param-${i}`} className={styles.param}>
+              <span
+                className={styles.code}
+                title={`Click to edit ${node.value}(...)`}
+                onClick={event => {
+                  event.stopPropagation()
+                  onSelect({
+                    target: event.target,
+                    codeIndex: index.indexOf(node),
+                    code: node.value,
+                    param
+                  })
+                }}
+              >
+                {chordInfo.chord}
+              </span>
+              <KeyParamlist
+                index={index}
+                params={['code']}
+                values={[inner]}
+                onSelect={onSelect}
+              />
+            </span>
+          )
+        }
+
+        return (
+          <span key={`param-${i}`} className={styles.param}>
+            <KeyValue
+              index={index.indexOf(node)}
+              param={param}
+              value={get(node, 'value')}
+              source={get(node, 'source')}
               onSelect={onSelect}
             />
-          ) : null}
-        </span>
-      ))}
+            {get(node, 'source.params.length') > 0 ? (
+              <KeyParamlist
+                index={index}
+                params={get(node, 'source.params')}
+                values={get(node, 'params')}
+                onSelect={onSelect}
+              />
+            ) : null}
+          </span>
+        )
+      })}
     </span>
   )
 }

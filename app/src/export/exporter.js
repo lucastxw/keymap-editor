@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf'
+import { DEFAULT_SETTINGS } from '../settings'
 import {
   EXPORT_PALETTES,
   renderCombinedLayersToImage,
@@ -34,6 +35,7 @@ export async function exportLayersToPdf ({
   layout,
   keymap,
   sources,
+  settings = DEFAULT_SETTINGS,
   keyboardName = 'ZMK Keyboard',
   selectedLayerIndices,
   theme = 'light',
@@ -54,6 +56,7 @@ export async function exportLayersToPdf ({
       layerIndex,
       layerName: keymap.layer_names[layerIndex] || `Layer ${layerIndex}`,
       sources,
+      settings,
       keyboardName,
       theme,
       transparent: false,
@@ -164,6 +167,7 @@ export async function exportLayersAsImages ({
   layout,
   keymap,
   sources,
+  settings = DEFAULT_SETTINGS,
   keyboardName = 'ZMK Keyboard',
   selectedLayerIndices,
   format = 'png',
@@ -186,6 +190,7 @@ export async function exportLayersAsImages ({
         keymap,
         selectedLayerIndices: indices,
         sources,
+        settings,
         keyboardName,
         theme,
         transparent
@@ -205,6 +210,7 @@ export async function exportLayersAsImages ({
         layerIndex,
         layerName,
         sources,
+        settings,
         keyboardName,
         theme,
         transparent
@@ -225,6 +231,7 @@ export async function exportLayersAsImages ({
       keymap,
       selectedLayerIndices: indices,
       sources,
+      settings,
       keyboardName,
       theme,
       transparent,
@@ -243,6 +250,7 @@ export async function exportLayersAsImages ({
       layerIndex,
       layerName,
       sources,
+      settings,
       keyboardName,
       theme,
       transparent,

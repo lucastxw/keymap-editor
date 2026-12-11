@@ -21,6 +21,7 @@ describe('formatBindingDisplay', () => {
   it('formats &trans, &none, &kp, and &mmv bindings cleanly', () => {
     expect(formatBindingDisplay({ value: '&trans', params: [] }, sources)).toEqual({
       behaviorCode: '&trans',
+      showBehaviorBadge: true,
       primaryLines: ['▽'],
       isTransparent: true,
       isNone: false
@@ -28,6 +29,7 @@ describe('formatBindingDisplay', () => {
 
     expect(formatBindingDisplay({ value: '&none', params: [] }, sources)).toEqual({
       behaviorCode: '&none',
+      showBehaviorBadge: true,
       primaryLines: ['—'],
       isTransparent: false,
       isNone: true

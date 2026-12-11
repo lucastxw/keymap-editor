@@ -1,5 +1,7 @@
 import { getComputedParams, getKeyBoundingBox } from '../key-units'
 import { hydrateTree } from '../Keyboard/Keys/util'
+import { DEFAULT_SETTINGS } from '../settings'
+import { formatHydratedNode, shouldShowBehaviorBadge } from '../zmk/displayFormat'
 
 export const EXPORT_PALETTES = {
   light: {
@@ -69,53 +71,48 @@ export function computeLayoutBounds (layout) {
   }
 }
 
-function formatNode (node) {
-  if (!node) return ''
-  const src = node.source
-  let label = ''
-  if (src?.faIcon && FA_ICON_GLYPHS[src.faIcon]) {
-    label = FA_ICON_GLYPHS[src.faIcon]
-  } else if (src?.symbol) {
-    label = src.symbol
-  } else if (src?.code !== undefined) {
-    label = String(src.code)
-  } else if (node.value !== undefined) {
-    label = String(node.value)
-  }
+/**
+ * Format a parsed ZMK binding for keycap display, matching the web UI and user settings.
+ * @param {{ value: string, params?: Array }} binding
+ * @param {Object} sources
+ * @param {Object} [settings]
+ * @returns {{ behaviorCode: string, showBehaviorBadge: boolean, primaryLines: string[], isTransparent: boolean, isNone: boolean }}
+ */
+export function formatBindingDisplay (binding, sources, settings = DEFAULT_SETTINGS) {
+  const safeBinding = binding || { value: '&none', params: [] }
+  const behaviorCode = safeBinding.value || '&none'
+  const showBehaviorBadge = shouldShowBehaviorBadge(behaviorCode, settings)
+  const isRaw = settings?.displayMode === 'raw'
 
-  if (node.params && node.params.length > 0) {
-    const inner = node.params.map(formatNode).filter(Boolean).join(', ')
-    if (inner) {
-      return `${label}(${inner})`
+  if (behaviorCode === '&trans') {
+    return {
+      behaviorCode,
+      showBehaviorBadge,
+      primaryLines: [isRaw ? 'trans' : '▽'],
+      isTransparent: true,
+      isNone: false
+    }
+  }
+  if (behaviorCode === '&none') {
+    return {
+      behaviorCode,
+      showBehaviorBadge,
+      primaryLines: [isRaw ? 'none' : '—'],
+      isTransparent: false,
+      isNone: true
     }
   }
 
-  return label
-}
-
-/**
- * Format a parsed ZMK binding for keycap display, matching the web UI.
- * @param {{ value: string, params?: Array }} binding
- * @param {Object} sources
- * @returns {{ behaviorCode: string, primaryLines: string[], isTransparent: boolean, isNone: boolean }}
- */
-export function formatBindingDisplay (binding, sources) {
-  const safeBinding = binding || { value: '&none', params: [] }
-  const behaviorCode = safeBinding.value || '&none'
-
-  if (behaviorCode === '&trans') {
-    return { behaviorCode, primaryLines: ['▽'], isTransparent: true, isNone: false }
-  }
-  if (behaviorCode === '&none') {
-    return { behaviorCode, primaryLines: ['—'], isTransparent: false, isNone: true }
-  }
-
   const hydrated = hydrateTree(behaviorCode, safeBinding.params || [], sources)
-  const parts = hydrated.params.map(formatNode).filter(Boolean)
+  const behaviourParams = hydrated.source?.params || []
+  const parts = hydrated.params
+    .map((node, idx) => formatHydratedNode(node, behaviourParams[idx] || 'code', settings))
+    .filter(Boolean)
 
   if (parts.length === 0) {
     return {
       behaviorCode,
+      showBehaviorBadge,
       primaryLines: [behaviorCode.replace(/^&/, '')],
       isTransparent: false,
       isNone: false
@@ -124,6 +121,7 @@ export function formatBindingDisplay (binding, sources) {
 
   return {
     behaviorCode,
+    showBehaviorBadge,
     primaryLines: parts,
     isTransparent: false,
     isNone: false
@@ -170,6 +168,7 @@ function drawLayerAtOffset (ctx, {
   layerIndex,
   layerName,
   sources,
+  settings = DEFAULT_SETTINGS,
   keyboardName = '',
   palette,
   metrics,
@@ -245,15 +244,17 @@ function drawLayerAtOffset (ctx, {
     ctx.strokeStyle = palette.keyBorder
     ctx.stroke()
 
-    const display = formatBindingDisplay(normalizedBindings[i], sources)
+    const display = formatBindingDisplay(normalizedBindings[i], sources, settings)
 
     // Top-left behavior code (clamped inside keycap width)
-    ctx.fillStyle = palette.behaviorText
-    ctx.globalAlpha = display.isNone ? 0.45 : 0.78
-    ctx.font = '600 9px Quicksand, sans-serif'
-    ctx.textAlign = 'left'
-    ctx.textBaseline = 'top'
-    ctx.fillText(display.behaviorCode, 5, 3, Math.max(10, u - 10))
+    if (display.showBehaviorBadge) {
+      ctx.fillStyle = palette.behaviorText
+      ctx.globalAlpha = display.isNone ? 0.45 : 0.78
+      ctx.font = '600 9px Quicksand, sans-serif'
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'top'
+      ctx.fillText(display.behaviorCode, 5, 3, Math.max(10, u - 10))
+    }
 
     // Center key label(s), auto-fitting font size
     ctx.globalAlpha = display.isTransparent || display.isNone ? 0.5 : 1
@@ -295,6 +296,7 @@ export async function renderLayerToCanvas ({
   layerIndex,
   layerName,
   sources,
+  settings = DEFAULT_SETTINGS,
   keyboardName = '',
   theme = 'light',
   transparent = false,
@@ -326,6 +328,7 @@ export async function renderLayerToCanvas ({
     layerIndex,
     layerName,
     sources,
+    settings,
     keyboardName,
     palette,
     metrics,
@@ -368,6 +371,7 @@ export async function renderCombinedLayersToImage ({
   keymap,
   selectedLayerIndices,
   sources,
+  settings = DEFAULT_SETTINGS,
   keyboardName = '',
   theme = 'light',
   transparent = false,
@@ -411,6 +415,7 @@ export async function renderCombinedLayersToImage ({
       layerIndex,
       layerName: keymap.layer_names[layerIndex] || `Layer ${layerIndex}`,
       sources,
+      settings,
       keyboardName,
       palette,
       metrics,
@@ -440,6 +445,7 @@ function buildLayerSvgGroup ({
   layerIndex,
   layerName,
   sources,
+  settings = DEFAULT_SETTINGS,
   keyboardName = '',
   palette,
   metrics,
@@ -458,7 +464,7 @@ function buildLayerSvgGroup ({
     const size = { u: key.u || key.w || 1, h: key.h || 1 }
     const rot = { x: key.rx, y: key.ry, a: key.r }
     const { x, y, u, h, rx, ry, a } = getComputedParams(pos, size, rot)
-    const display = formatBindingDisplay(normalizedBindings[i], sources)
+    const display = formatBindingDisplay(normalizedBindings[i], sources, settings)
 
     const transform = a
       ? `translate(${(originX + x).toFixed(2)}, ${(originY + y).toFixed(2)}) rotate(${a} ${rx.toFixed(2)} ${ry.toFixed(2)})`
@@ -481,7 +487,7 @@ function buildLayerSvgGroup ({
 
     return `<g transform="${transform}">
       <rect x="0" y="0" width="${u.toFixed(2)}" height="${h.toFixed(2)}" rx="6" ry="6" fill="${palette.keyBg}" stroke="${palette.keyBorder}" stroke-width="1" />
-      <text x="5" y="10" font-size="${behaviorFontSize}" font-weight="600" fill="${palette.behaviorText}" opacity="${behaviorOpacity}">${escapeXml(display.behaviorCode)}</text>
+      ${display.showBehaviorBadge ? `<text x="5" y="10" font-size="${behaviorFontSize}" font-weight="600" fill="${palette.behaviorText}" opacity="${behaviorOpacity}">${escapeXml(display.behaviorCode)}</text>` : ''}
       ${textLines}
     </g>`
   }).join('\n    ')
@@ -505,6 +511,7 @@ export function renderLayerToSvg ({
   layerIndex,
   layerName,
   sources,
+  settings = DEFAULT_SETTINGS,
   keyboardName = '',
   theme = 'light',
   transparent = false
@@ -523,6 +530,7 @@ export function renderLayerToSvg ({
     layerIndex,
     layerName,
     sources,
+    settings,
     keyboardName,
     palette,
     metrics,
@@ -543,6 +551,7 @@ export function renderCombinedLayersToSvg ({
   keymap,
   selectedLayerIndices,
   sources,
+  settings = DEFAULT_SETTINGS,
   keyboardName = '',
   theme = 'light',
   transparent = false
@@ -568,6 +577,7 @@ export function renderCombinedLayersToSvg ({
       layerIndex,
       layerName: keymap.layer_names[layerIndex] || `Layer ${layerIndex}`,
       sources,
+      settings,
       keyboardName,
       palette,
       metrics,

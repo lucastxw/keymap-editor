@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import * as config from './config'
 import './App.css'
-import { DefinitionsContext } from './providers'
+import { DefinitionsContext, SettingsContext } from './providers'
+import { loadSettings, saveSettings } from './settings'
 import { loadKeycodes } from './keycodes'
 import { loadBehaviours } from './api'
 import KeyboardPicker from './Pickers/KeyboardPicker'
@@ -16,6 +17,7 @@ import Loader from './Common/Loader'
 import github from './Pickers/Github/api'
 import Icon from './Common/Icon'
 import ExportModal from './export/ExportModal'
+import SettingsModal from './Settings/SettingsModal'
 import { generateKeymapDts, generateKeymapJson } from './zmk/generator'
 import { commitKeymapToRepo } from './zmk/githubAuth'
 
@@ -33,7 +35,13 @@ function App () {
   const [commitStatus, setCommitStatus] = useState(null)
   const [copied, setCopied] = useState(false)
   const [exportModalOpen, setExportModalOpen] = useState(false)
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false)
+  const [settings, setSettings] = useState(() => loadSettings())
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || 'system')
+
+  useEffect(() => {
+    saveSettings(settings)
+  }, [settings])
 
   useEffect(() => {
     localStorage.setItem(THEME_STORAGE_KEY, theme)
@@ -62,7 +70,9 @@ function App () {
         const isJson = sourceOther.fileName?.endsWith('.json')
         const content = isJson
           ? generateKeymapJson(layout, editingKeymap)
-          : generateKeymapDts(layout, editingKeymap, sourceOther.rawDts)
+          : generateKeymapDts(layout, editingKeymap, sourceOther.rawDts, {
+            preferDisplayName: settings.preferDisplayName
+          })
 
         await commitKeymapToRepo({
           repo: sourceOther.repo,
@@ -132,7 +142,9 @@ function App () {
 
   const handleDownloadKeymap = useCallback(() => {
     if (!layout || !activeKeymap) return
-    const dts = generateKeymapDts(layout, activeKeymap, sourceOther?.rawDts)
+    const dts = generateKeymapDts(layout, activeKeymap, sourceOther?.rawDts, {
+      preferDisplayName: settings.preferDisplayName
+    })
     const blob = new Blob([dts], { type: 'text/plain;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -140,15 +152,17 @@ function App () {
     link.download = sourceOther?.fileName || 'keymap.keymap'
     link.click()
     URL.revokeObjectURL(url)
-  }, [layout, activeKeymap, sourceOther])
+  }, [layout, activeKeymap, sourceOther, settings.preferDisplayName])
 
   const handleCopyKeymap = useCallback(async () => {
     if (!layout || !activeKeymap) return
-    const dts = generateKeymapDts(layout, activeKeymap, sourceOther?.rawDts)
+    const dts = generateKeymapDts(layout, activeKeymap, sourceOther?.rawDts, {
+      preferDisplayName: settings.preferDisplayName
+    })
     await navigator.clipboard.writeText(dts)
     setCopied(true)
     setTimeout(() => setCopied(false), 1800)
-  }, [layout, activeKeymap, sourceOther])
+  }, [layout, activeKeymap, sourceOther, settings.preferDisplayName])
 
   const exportSources = useMemo(() => {
     if (!definitions || !activeKeymap) return null
@@ -175,27 +189,20 @@ function App () {
   }, [])
 
   return (
-    <div className="app-shell">
+    <SettingsContext.Provider value={settings}>
+      <div className="app-shell">
       <Loader load={initialize}>
         <header className="app-header">
-          <div className="app-brand">
-            <img src="./editor-icon.png" alt="Keymap Editor" />
-            <h1>ZMK Keymap Editor</h1>
+          <div className="app-header-left">
+            <div className="app-brand">
+              <img src="./editor-icon.png" alt="Keymap Editor" />
+              <h1>ZMK Keymap Editor</h1>
+            </div>
+            <span className="header-divider" aria-hidden="true" />
+            <KeyboardPicker onSelect={handleKeyboardSelected} />
           </div>
 
-          <KeyboardPicker onSelect={handleKeyboardSelected} />
-
           <div className="app-toolbar-right">
-            <button
-              type="button"
-              className="btn"
-              onClick={cycleTheme}
-              title={`Theme: ${theme} (click to cycle)`}
-            >
-              <Icon name={theme === 'dark' ? 'moon' : theme === 'light' ? 'sun' : 'adjust'} />
-              <span>{theme === 'system' ? 'Auto' : theme === 'dark' ? 'Dark' : 'Light'}</span>
-            </button>
-
             {layout && activeKeymap && (
               <div id="actions">
                 <button
@@ -248,6 +255,28 @@ function App () {
                 )}
               </div>
             )}
+
+            <span className="header-divider" aria-hidden="true" />
+
+            <button
+              type="button"
+              className="btn btn-icon"
+              onClick={cycleTheme}
+              title={`Theme: ${theme} (click to cycle)`}
+              aria-label={`Theme: ${theme}`}
+            >
+              <Icon name={theme === 'dark' ? 'moon' : theme === 'light' ? 'sun' : 'adjust'} />
+            </button>
+
+            <button
+              type="button"
+              className="btn btn-icon"
+              onClick={() => setSettingsModalOpen(true)}
+              title="Display & keymap settings"
+              aria-label="Settings"
+            >
+              <Icon name="cog" />
+            </button>
           </div>
         </header>
 
@@ -284,12 +313,24 @@ function App () {
             onClose={() => setExportModalOpen(false)}
           />
         )}
+
+        {settingsModalOpen && (
+          <SettingsModal
+            settings={settings}
+            onChange={setSettings}
+            theme={theme}
+            onThemeChange={setTheme}
+            sources={exportSources}
+            onClose={() => setSettingsModalOpen(false)}
+          />
+        )}
       </Loader>
 
       <footer className="app-footer">
         <GitHubLink className="github-link" />
       </footer>
-    </div>
+      </div>
+    </SettingsContext.Provider>
   )
 }
 

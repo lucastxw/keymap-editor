@@ -108,9 +108,10 @@ function sanitizeNodeName (name, index) {
   return cleaned
 }
 
-function renderLayersBlock (layout, keymap, encodedLayers) {
+function renderLayersBlock (layout, keymap, encodedLayers, preferDisplayName = true) {
   const names = keymap.layer_names || []
   const nodeNames = keymap.layer_node_names || []
+  const nameProp = preferDisplayName ? 'display-name' : 'label'
 
   return encodedLayers
     .map((layer, i) => {
@@ -123,7 +124,7 @@ function renderLayersBlock (layout, keymap, encodedLayers) {
 
       return [
         `        ${nodeName} {`,
-        `            display-name = "${escapeDtsString(displayName)}";`,
+        `            ${nameProp} = "${escapeDtsString(displayName)}";`,
         '            bindings = <',
         rendered,
         '            >;',
@@ -138,12 +139,14 @@ function renderLayersBlock (layout, keymap, encodedLayers) {
  * @param {Array} layout
  * @param {Object} keymap
  * @param {string|null} [originalDts]
+ * @param {{ preferDisplayName?: boolean }} [options]
  * @returns {string}
  */
-export function generateKeymapDts (layout, keymap, originalDts = null) {
+export function generateKeymapDts (layout, keymap, originalDts = null, options = {}) {
+  const { preferDisplayName = true } = options
   const encodedLayers = keymap.layers.map(layer => layer.map(encodeKeyBinding))
   const requiredHeaders = collectRequiredHeaders(keymap)
-  const layersBlock = renderLayersBlock(layout, keymap, encodedLayers)
+  const layersBlock = renderLayersBlock(layout, keymap, encodedLayers, preferDisplayName)
 
   if (originalDts && typeof originalDts === 'string') {
     let updated = originalDts

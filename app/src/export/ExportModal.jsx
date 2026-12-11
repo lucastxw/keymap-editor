@@ -1,7 +1,8 @@
 import PropTypes from 'prop-types'
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 
 import Modal from '../Common/Modal'
+import { SettingsContext } from '../providers'
 import { renderLayerToImage } from './layerRenderer'
 import { exportLayersAsImages, exportLayersToPdf } from './exporter'
 
@@ -44,6 +45,7 @@ export default function ExportModal ({
   activeLayer = 0,
   onClose
 }) {
+  const settings = useContext(SettingsContext)
   const [format, setFormat] = useState('pdf')
   const [theme, setTheme] = useState('dark')
   const [transparent, setTransparent] = useState(false)
@@ -73,6 +75,7 @@ export default function ExportModal ({
       layerIndex: previewLayerIndex,
       layerName: keymap.layer_names[previewLayerIndex] || `Layer ${previewLayerIndex}`,
       sources,
+      settings,
       keyboardName,
       theme,
       transparent: effectiveTransparent,
@@ -88,7 +91,7 @@ export default function ExportModal ({
     return () => {
       cancelled = true
     }
-  }, [layout, keymap, sources, keyboardName, previewLayerIndex, theme, effectiveTransparent])
+  }, [layout, keymap, sources, settings, keyboardName, previewLayerIndex, theme, effectiveTransparent])
 
   const toggleLayer = idx => {
     setSelectedLayers(prev =>
@@ -107,6 +110,7 @@ export default function ExportModal ({
           layout,
           keymap,
           sources,
+          settings,
           keyboardName,
           selectedLayerIndices: selectedLayers,
           theme,
@@ -118,6 +122,7 @@ export default function ExportModal ({
           layout,
           keymap,
           sources,
+          settings,
           keyboardName,
           selectedLayerIndices: selectedLayers,
           format,

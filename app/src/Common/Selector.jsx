@@ -2,22 +2,25 @@ const styles = {
   selector: {
     display: 'inline-flex',
     flexDirection: 'column',
-    gap: '3px',
+    gap: '2px',
     margin: '0'
   },
   label: {
-    fontSize: '0.75rem',
-    fontWeight: 600,
+    fontSize: '11px',
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    letterSpacing: '0.04em',
     color: 'var(--text-muted)'
   },
   select: {
-    padding: '6px 10px',
+    padding: '5px 9px',
     borderRadius: '6px',
     border: '1px solid var(--border-subtle)',
     backgroundColor: 'var(--bg-page)',
     color: 'var(--text-primary)',
     fontFamily: 'inherit',
-    fontSize: '0.875rem'
+    fontSize: '0.84rem',
+    fontWeight: 600
   }
 }
 
