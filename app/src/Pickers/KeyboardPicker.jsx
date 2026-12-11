@@ -54,14 +54,17 @@ const inputStyle = {
   fontSize: '0.875rem'
 }
 
+const PUBLIC_REPO_KEY = 'keymap_editor_public_repo'
+const PUBLIC_BRANCH_KEY = 'keymap_editor_public_branch'
+
 function KeyboardPicker ({ onSelect }) {
   const [source, setSource] = useState(defaultSource)
   const [presetId, setPresetId] = useState(DEMO_PRESETS[0].id)
 
   // Public GitHub state
-  const [repoInput, setRepoInput] = useState('')
+  const [repoInput, setRepoInput] = useState(() => localStorage.getItem(PUBLIC_REPO_KEY) || '')
   const [branches, setBranches] = useState([])
-  const [selectedBranch, setSelectedBranch] = useState('')
+  const [selectedBranch, setSelectedBranch] = useState(() => localStorage.getItem(PUBLIC_BRANCH_KEY) || '')
   const [loadingRepo, setLoadingRepo] = useState(false)
   const [repoError, setRepoError] = useState(null)
 
@@ -173,9 +176,12 @@ function KeyboardPicker ({ onSelect }) {
         setAuthBranches(branchList)
         const repoMeta = userRepos.find(r => r.full_name === authRepo)
         const defaultBranch = repoMeta?.default_branch
-        const nextBranch = branchList.includes(defaultBranch)
-          ? defaultBranch
-          : (branchList[0] || '')
+        const savedBranch = localStorage.getItem(`keymap_editor_auth_branch:${authRepo}`)
+        const nextBranch = branchList.includes(savedBranch)
+          ? savedBranch
+          : branchList.includes(defaultBranch)
+            ? defaultBranch
+            : (branchList[0] || '')
         setAuthBranch(nextBranch)
       })
       .catch(err => {
@@ -212,6 +218,7 @@ function KeyboardPicker ({ onSelect }) {
   // Auto-load keymap when authRepo + authBranch resolve
   useEffect(() => {
     if (source !== 'github-auth' || !ghToken || !authRepo || !authBranch) return
+    localStorage.setItem(`keymap_editor_auth_branch:${authRepo}`, authBranch)
     loadAuthenticatedRepoKeymap(authRepo, authBranch)
   }, [source, ghToken, authRepo, authBranch, loadAuthenticatedRepoKeymap])
 
@@ -245,18 +252,24 @@ function KeyboardPicker ({ onSelect }) {
     setAuthError(null)
   }, [])
 
-  const handleLoadPublicRepo = useCallback(async (branchOverride) => {
+  const handleLoadPublicRepo = useCallback(async (branchOverride, targetRepo = repoInput) => {
+    const trimmedRepo = targetRepo.trim()
+    if (!trimmedRepo) return
+
     setLoadingRepo(true)
     setRepoError(null)
     try {
       let branchToUse = branchOverride
-      if (!branchToUse) {
-        const info = await fetchPublicRepoInfo(repoInput)
-        setBranches(info.branches)
+      const info = await fetchPublicRepoInfo(trimmedRepo)
+      setBranches(info.branches)
+      if (!branchToUse || !info.branches.includes(branchToUse)) {
         branchToUse = info.defaultBranch
-        setSelectedBranch(branchToUse)
       }
-      const loaded = await fetchPublicRepoKeymap(repoInput, branchToUse)
+      setSelectedBranch(branchToUse)
+
+      const loaded = await fetchPublicRepoKeymap(trimmedRepo, branchToUse)
+      localStorage.setItem(PUBLIC_REPO_KEY, loaded.repo || trimmedRepo)
+      localStorage.setItem(PUBLIC_BRANCH_KEY, branchToUse)
       emitSelection('github-public', loaded)
     } catch (err) {
       setRepoError(err.response?.data?.message || err.message || 'Failed to load repository.')
@@ -264,6 +277,16 @@ function KeyboardPicker ({ onSelect }) {
       setLoadingRepo(false)
     }
   }, [repoInput, emitSelection])
+
+  // Auto-restore last loaded public repo on mount or when switching back to github-public
+  useEffect(() => {
+    if (source !== 'github-public') return
+    const savedRepo = localStorage.getItem(PUBLIC_REPO_KEY)
+    const savedBranch = localStorage.getItem(PUBLIC_BRANCH_KEY)
+    if (savedRepo && savedRepo === repoInput.trim() && branches.length === 0) {
+      handleLoadPublicRepo(savedBranch || undefined, savedRepo)
+    }
+  }, [source]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleKeymapFileChange = useCallback(async (e) => {
     const file = e.target.files?.[0]
