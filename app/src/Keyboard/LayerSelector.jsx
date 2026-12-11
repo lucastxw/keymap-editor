@@ -1,78 +1,66 @@
 import PropTypes from 'prop-types'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import Icon from '../Common/Icon'
 import styles from './styles.module.css'
 
-function stop(fn) {
-  return function(event) {
+function stop (fn) {
+  return function (event) {
     event.stopPropagation()
     fn()
   }
 }
 
-function onKey(mapping) {
-  return function(event) {
+function onKey (mapping) {
+  return function (event) {
     if (mapping[event.key]) {
       mapping[event.key]()
     }
   }
 }
 
-function LayerSelector(props) {
+function LayerSelector (props) {
   const ref = useRef(null)
   const { activeLayer, layers } = props
   const { onSelect, onNewLayer, onRenameLayer, onDeleteLayer } = props
   const [renaming, setRenaming] = useState(false)
   const [editing, setEditing] = useState('')
 
-  const handleSelect = useMemo(() => function(layer) {
+  const handleSelect = useCallback(layer => {
     if (layer === activeLayer) {
-      setEditing(layers[activeLayer])
+      setEditing(layers[activeLayer] || '')
       setRenaming(true)
       return
     }
 
     setRenaming(false)
     onSelect(layer)
-  }, [layers, activeLayer, setEditing, setRenaming, onSelect])
+  }, [layers, activeLayer, onSelect])
 
-  const handleAdd = useMemo(() => function() {
-    onNewLayer()
-  }, [onNewLayer])
-
-  const handleDelete = useMemo(() => function(layerIndex, layerName) {
-    const confirmation = `Really delete layer: ${layerName}?`
-    window.confirm(confirmation) && onDeleteLayer(layerIndex)
-  }, [onDeleteLayer])
+  const handleDelete = useCallback((layerIndex, layerName) => {
+    if (layers.length <= 1) return
+    onDeleteLayer(layerIndex, layerName)
+  }, [layers.length, onDeleteLayer])
 
   const finishEditing = useCallback(() => {
-    if (!renaming) {
-      return
-    }
-
+    if (!renaming) return
+    const nextName = editing.trim() || `Layer ${activeLayer}`
     setEditing('')
     setRenaming(false)
-    onRenameLayer(editing)
-  }, [editing, renaming, setEditing, setRenaming, onRenameLayer])
+    onRenameLayer(nextName)
+  }, [editing, renaming, activeLayer, onRenameLayer])
 
   const cancelEditing = useCallback(() => {
-    if (!renaming) {
-      return
-    }
-
+    if (!renaming) return
     setEditing('')
     setRenaming(false)
-  }, [renaming, setEditing, setRenaming])
+  }, [renaming])
 
-  const handleClickOutside = useMemo(() => function(event) {
+  const handleClickOutside = useCallback(event => {
     const clickedOutside = ref.current && !ref.current.contains(event.target)
-    if (!clickedOutside) {
-      return
-    }
-
+    if (!clickedOutside) return
     cancelEditing()
-  }, [ref, cancelEditing])
+  }, [cancelEditing])
 
   useEffect(() => {
     document.addEventListener('click', handleClickOutside)
@@ -92,7 +80,7 @@ function LayerSelector(props) {
       data-renaming={renaming}
       ref={ref}
     >
-      <p>Layers:</p>
+      <p>Layers (click active to rename):</p>
       <ul>
         {layers.map((name, i) => (
           <li
@@ -106,30 +94,33 @@ function LayerSelector(props) {
               <input
                 ref={focusInput}
                 className={styles.name}
+                aria-label={`Rename layer ${i}`}
                 onChange={e => setEditing(e.target.value)}
                 onKeyDown={onKey({
                   Enter: finishEditing,
                   Escape: cancelEditing
                 })}
-                value={
-                  (activeLayer === i && renaming)
-                    ? editing
-                    : layers[i]
-                }
+                value={editing}
               />
             ) : (
               <span className={styles.name}>
-                {name}
-                <Icon
-                  name="times-circle"
-                  className={styles.delete}
-                  onClick={stop(() => handleDelete(i, name))}
-                />
+                <span className={styles['name-text']}>{name}</span>
+                {layers.length > 1 && (
+                  <button
+                    type="button"
+                    className={styles.delete}
+                    title={`Delete layer ${name}`}
+                    aria-label={`Delete layer ${name}`}
+                    onClick={stop(() => handleDelete(i, name))}
+                  >
+                    <Icon name="times-circle" />
+                  </button>
+                )}
               </span>
             )}
           </li>
         ))}
-        <li onClick={handleAdd}>
+        <li onClick={onNewLayer} role="button" tabIndex={0} onKeyDown={onKey({ Enter: onNewLayer })}>
           <Icon className={styles.index} name="plus" />
           <span className={styles.name}>Add Layer</span>
         </li>

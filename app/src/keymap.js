@@ -2,11 +2,15 @@ import get from 'lodash/get'
 import keyBy from 'lodash/keyBy'
 export { loadKeymap } from './api'
 
-export function getBehaviourParams(parsedParams, behaviour) {
+export function getBehaviourParams (parsedParams = [], behaviour) {
+  if (!behaviour) {
+    return parsedParams.map(() => 'raw')
+  }
+
   const firstParsedParam = get(parsedParams, '[0]', {})
   const commands = keyBy(behaviour.commands, 'code')
   return [].concat(
-    behaviour.params,
+    behaviour.params || [],
     get(behaviour, 'params[0]') === 'command'
       ? get(commands[firstParsedParam.value], 'additionalParams', [])
       : []

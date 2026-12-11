@@ -1,9 +1,7 @@
 import PropTypes from 'prop-types'
 
 export const param = PropTypes.oneOfType([
-  PropTypes.oneOf(
-    ['code', 'layer', 'mod', 'command']
-  ),
+  PropTypes.string,
   PropTypes.shape({
     enum: PropTypes.array.isRequired,
     name: PropTypes.string.isRequired,

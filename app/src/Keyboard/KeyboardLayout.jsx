@@ -1,21 +1,33 @@
 import pick from 'lodash/pick'
 import PropTypes from 'prop-types'
-import { useMemo } from 'react'
+import { useCallback } from 'react'
 
 import Key from './Keys/Key'
 
-const position = key => pick(key, ['x', 'y'])
-const rotation = key => {
-  const { rx, ry, r } = key
-  return { x: rx, y: ry, a: r }
+const position = (key, offset) => {
+  const pos = pick(key, ['x', 'y'])
+  return {
+    x: pos.x + (offset?.x || 0),
+    y: pos.y + (offset?.y || 0)
+  }
 }
+
+const rotation = (key, offset) => {
+  const { rx, ry, r } = key
+  return {
+    x: rx !== undefined ? rx + (offset?.x || 0) : undefined,
+    y: ry !== undefined ? ry + (offset?.y || 0) : undefined,
+    a: r
+  }
+}
+
 const size = key => {
   const { w = 1, u = w, h = 1 } = key
   return { u, h }
 }
 
-function KeyboardLayout(props) {
-  const { layout, bindings, onUpdate } = props
+function KeyboardLayout (props) {
+  const { layout, bindings, offset, onUpdate } = props
   const normalized = layout.map((_, i) => (
     bindings[i] || {
       value: '&none',
@@ -23,7 +35,7 @@ function KeyboardLayout(props) {
     }
   ))
 
-  const handleUpdateBind = useMemo(() => function(keyIndex, updateBinding) {
+  const handleUpdateBind = useCallback((keyIndex, updateBinding) => {
     onUpdate([
       ...normalized.slice(0, keyIndex),
       updateBinding,
@@ -36,8 +48,8 @@ function KeyboardLayout(props) {
       {layout.map((key, i) => (
         <Key
           key={i}
-          position={position(key)}
-          rotation={rotation(key)}
+          position={position(key, offset)}
+          rotation={rotation(key, offset)}
           size={size(key)}
           label={key.label}
           value={normalized[i].value}
@@ -52,6 +64,10 @@ function KeyboardLayout(props) {
 KeyboardLayout.propTypes = {
   layout: PropTypes.array.isRequired,
   bindings: PropTypes.array.isRequired,
+  offset: PropTypes.shape({
+    x: PropTypes.number,
+    y: PropTypes.number
+  }),
   onUpdate: PropTypes.func.isRequired
 }
 

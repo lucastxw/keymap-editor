@@ -1,0 +1,255 @@
+import '@fortawesome/fontawesome-free/css/all.css'
+import filter from 'lodash/filter'
+import keyBy from 'lodash/keyBy'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+
+import * as config from './config'
+import './App.css'
+import { DefinitionsContext } from './providers'
+import { loadKeycodes } from './keycodes'
+import { loadBehaviours } from './api'
+import KeyboardPicker from './Pickers/KeyboardPicker'
+import Spinner from './Common/Spinner'
+import Keyboard from './Keyboard/Keyboard'
+import GitHubLink from './GitHubLink'
+import Loader from './Common/Loader'
+import github from './Pickers/Github/api'
+import Icon from './Common/Icon'
+import ExportPdfModal from './export/ExportPdfModal'
+import { generateKeymapDts } from './zmk/generator'
+
+const THEME_STORAGE_KEY = 'keymap_editor_theme'
+
+function App () {
+  const [definitions, setDefinitions] = useState(null)
+  const [source, setSource] = useState(null)
+  const [sourceOther, setSourceOther] = useState(null)
+  const [layout, setLayout] = useState(null)
+  const [keymap, setKeymap] = useState(null)
+  const [editingKeymap, setEditingKeymap] = useState(null)
+  const [activeLayer, setActiveLayer] = useState(0)
+  const [saving, setSaving] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [exportModalOpen, setExportModalOpen] = useState(false)
+  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || 'system')
+
+  useEffect(() => {
+    localStorage.setItem(THEME_STORAGE_KEY, theme)
+    if (theme === 'system') {
+      document.documentElement.removeAttribute('data-theme')
+    } else {
+      document.documentElement.setAttribute('data-theme', theme)
+    }
+  }, [theme])
+
+  const activeKeymap = editingKeymap || keymap
+
+  const handleCompile = useCallback(() => {
+    fetch(`${config.apiBaseUrl}/keymap`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(activeKeymap)
+    })
+  }, [activeKeymap])
+
+  const handleCommitChanges = useCallback(async () => {
+    if (!sourceOther?.github) return
+    const { repository, branch } = sourceOther.github
+
+    setSaving(true)
+    try {
+      await github.commitChanges(repository, branch, layout, editingKeymap)
+      setKeymap(editingKeymap)
+      setEditingKeymap(null)
+    } finally {
+      setSaving(false)
+    }
+  }, [layout, editingKeymap, sourceOther])
+
+  const handleKeyboardSelected = useCallback(event => {
+    if (!event || typeof event !== 'object') return
+    const { source: nextSource, layout: nextLayout, keymap: nextKeymap, ...other } = event
+
+    setSource(nextSource)
+    setSourceOther(other)
+    setLayout(nextLayout)
+    setKeymap(nextKeymap)
+    setEditingKeymap(null)
+    setActiveLayer(0)
+  }, [])
+
+  const initialize = useCallback(async () => {
+    const [keycodes, behaviours] = await Promise.all([
+      loadKeycodes(),
+      loadBehaviours()
+    ])
+
+    keycodes.indexed = keyBy(keycodes, 'code')
+    behaviours.indexed = keyBy(behaviours, 'code')
+
+    setDefinitions({ keycodes, behaviours })
+  }, [])
+
+  const handleUpdateKeymap = useCallback(updated => {
+    setEditingKeymap(updated)
+  }, [])
+
+  const handleDownloadKeymap = useCallback(() => {
+    if (!layout || !activeKeymap) return
+    const dts = generateKeymapDts(layout, activeKeymap, sourceOther?.rawDts)
+    const blob = new Blob([dts], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = sourceOther?.fileName || 'keymap.keymap'
+    link.click()
+    URL.revokeObjectURL(url)
+  }, [layout, activeKeymap, sourceOther])
+
+  const handleCopyKeymap = useCallback(async () => {
+    if (!layout || !activeKeymap) return
+    const dts = generateKeymapDts(layout, activeKeymap, sourceOther?.rawDts)
+    await navigator.clipboard.writeText(dts)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1800)
+  }, [layout, activeKeymap, sourceOther])
+
+  const exportSources = useMemo(() => {
+    if (!definitions || !activeKeymap) return null
+    const custom = Object.values(activeKeymap.customBehaviors || {})
+    const allBehaviours = custom.length
+      ? [...definitions.behaviours, ...custom]
+      : definitions.behaviours
+    const availableLayers = (activeKeymap.layers || []).map((_, i) => ({
+      code: i,
+      description: activeKeymap.layer_names[i] || `Layer ${i}`
+    }))
+
+    return {
+      kc: definitions.keycodes.indexed,
+      code: definitions.keycodes.indexed,
+      mod: keyBy(filter(definitions.keycodes, 'isModifier'), 'code'),
+      behaviours: keyBy(allBehaviours, 'code'),
+      layer: keyBy(availableLayers, 'code')
+    }
+  }, [definitions, activeKeymap])
+
+  const cycleTheme = useCallback(() => {
+    setTheme(prev => (prev === 'system' ? 'light' : prev === 'light' ? 'dark' : 'system'))
+  }, [])
+
+  return (
+    <div className="app-shell">
+      <Loader load={initialize}>
+        <header className="app-header">
+          <div className="app-brand">
+            <img src="./editor-icon.png" alt="Keymap Editor" />
+            <h1>ZMK Keymap Editor</h1>
+          </div>
+
+          <KeyboardPicker onSelect={handleKeyboardSelected} />
+
+          <div className="app-toolbar-right">
+            <button
+              type="button"
+              className="btn"
+              onClick={cycleTheme}
+              title={`Theme: ${theme} (click to cycle)`}
+            >
+              <Icon name={theme === 'dark' ? 'moon' : theme === 'light' ? 'sun' : 'adjust'} />
+              <span>{theme === 'system' ? 'Auto' : theme === 'dark' ? 'Dark' : 'Light'}</span>
+            </button>
+
+            {layout && activeKeymap && (
+              <div id="actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setExportModalOpen(true)}
+                >
+                  <Icon name="file-pdf" />
+                  <span>Export PDF</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={handleDownloadKeymap}
+                  title="Download updated .keymap file"
+                >
+                  <Icon name="download" />
+                  <span>.keymap</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={handleCopyKeymap}
+                  title="Copy generated .keymap to clipboard"
+                >
+                  <Icon name={copied ? 'check' : 'copy'} />
+                  <span>{copied ? 'Copied!' : 'Copy'}</span>
+                </button>
+                {source === 'local' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!editingKeymap}
+                    onClick={handleCompile}
+                  >
+                    Save Local
+                  </button>
+                )}
+                {source === 'github' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    title="Commit keymap changes to GitHub repository"
+                    disabled={!editingKeymap}
+                    onClick={handleCommitChanges}
+                  >
+                    {saving ? 'Saving' : 'Commit Changes'}
+                    {saving && <Spinner />}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </header>
+
+        <main className="app-main">
+          {sourceOther?.layoutWarning && (
+            <div className="status-banner">{sourceOther.layoutWarning}</div>
+          )}
+
+          <DefinitionsContext.Provider value={definitions}>
+            {layout && activeKeymap && (
+              <Keyboard
+                layout={layout}
+                keymap={activeKeymap}
+                activeLayer={activeLayer}
+                onActiveLayerChange={setActiveLayer}
+                onUpdate={handleUpdateKeymap}
+              />
+            )}
+          </DefinitionsContext.Provider>
+        </main>
+
+        {exportModalOpen && layout && activeKeymap && exportSources && (
+          <ExportPdfModal
+            layout={layout}
+            keymap={activeKeymap}
+            sources={exportSources}
+            keyboardName={sourceOther?.keyboardName || 'ZMK Keyboard'}
+            activeLayer={activeLayer}
+            onClose={() => setExportModalOpen(false)}
+          />
+        )}
+      </Loader>
+
+      <footer className="app-footer">
+        <GitHubLink className="github-link" />
+      </footer>
+    </div>
+  )
+}
+
+export default App

@@ -1,5 +1,4 @@
 import cloneDeep from 'lodash/cloneDeep'
-import get from 'lodash/get'
 import pick from 'lodash/pick'
 import PropTypes from 'prop-types'
 import { useContext, useState } from 'react'
@@ -22,54 +21,47 @@ import styles from './styles.module.css'
 import Modal from '../../Common/Modal'
 import ValuePicker from '../../ValuePicker'
 
-function Key(props) {
+function Key (props) {
   const { getSearchTargets, sources } = useContext(SearchContext)
   const { position, rotation, size } = props
-  const { label, value, params, onUpdate } = props
+  const { label, value, params = [], onUpdate } = props
   const [editing, setEditing] = useState(null)
 
-  const bind = value
-  const behaviour = get(sources.behaviours, bind)
-  const behaviourParams = getBehaviourParams(params, behaviour)
-
   const normalized = hydrateTree(value, params, sources)
+  const behaviour = normalized.source
+  const behaviourParams = getBehaviourParams(params, behaviour)
 
   const index = makeIndex(normalized)
   const positioningStyle = getKeyStyles(position, size, rotation)
 
-  function onMouseOver(event) {
-    const old = document.querySelector(`.${styles.highlight}`)
-    old && old.classList.remove(styles.highlight)
-    event.target.classList.add(styles.highlight)
-  }
-  function onMouseLeave(event) {
-    event.target.classList.remove(styles.highlight)
+  function handleSelectCode (event) {
+    const nextEditing = pick(event, ['target', 'codeIndex', 'code', 'param'])
+    nextEditing.targets = getSearchTargets(nextEditing.param, value) || []
+    setEditing(nextEditing)
   }
 
-  function handleSelectCode(event) {
-    const editing = pick(event, ['target', 'codeIndex', 'code', 'param'])
-    editing.targets = getSearchTargets(editing.param, value)
-    setEditing(editing)
-  }
-  function handleSelectBehaviour(event) {
+  function handleSelectBehaviour (event) {
     event.stopPropagation()
     setEditing({
       target: event.target,
-      targets: getSearchTargets('behaviour', value),
+      targets: getSearchTargets('behaviour', value) || [],
       codeIndex: 0,
       code: value,
       param: 'behaviour'
     })
   }
-  function handleSelectValue(source) {
+
+  function handleSelectValue (source) {
     const { codeIndex } = editing
     const updated = cloneDeep(normalized)
-    const index = makeIndex(updated)
-    const targetCode = index[codeIndex]
+    const updatedIndex = makeIndex(updated)
+    const targetCode = updatedIndex[codeIndex]
 
-    targetCode.value = source.code
-    targetCode.params = []
-    index.forEach(node => {
+    if (targetCode) {
+      targetCode.value = source.code
+      targetCode.params = []
+    }
+    updatedIndex.forEach(node => {
       delete node.source
     })
 
@@ -86,39 +78,40 @@ function Key(props) {
       data-simple={isSimple(normalized)}
       data-long={isComplex(normalized, behaviourParams)}
       style={positioningStyle}
-      onMouseOver={onMouseOver}
-      onMouseLeave={onMouseLeave}
     >
-    {behaviour ? (
-      <span
-        className={styles['behaviour-binding']}
-        onClick={handleSelectBehaviour}
-      >
-        {behaviour.code}
-      </span>
-    ) : null}
-    <KeyParamlist
-      root={true}
-      index={index}
-      params={behaviourParams}
-      values={normalized.params}
-      onSelect={handleSelectCode}
-    />
-    {editing && (
-      <Modal>
-        <ValuePicker
-          target={editing.target}
-          value={editing.code}
-          param={editing.param}
-          choices={editing.targets}
-          prompt={createPromptMessage(editing.param)}
-          searchKey="code"
-          onSelect={handleSelectValue}
-          onCancel={() => setEditing(null)}
-        />
-      </Modal>
-    )}
-  </div>
+      {behaviour ? (
+        <span
+          className={styles['behaviour-binding']}
+          onClick={handleSelectBehaviour}
+        >
+          {behaviour.code}
+        </span>
+      ) : null}
+      <KeyParamlist
+        root={true}
+        index={index}
+        params={behaviourParams}
+        values={normalized.params}
+        onSelect={handleSelectCode}
+      />
+      {editing && (
+        <Modal
+          ariaLabel={createPromptMessage(editing.param)}
+          onClose={() => setEditing(null)}
+        >
+          <ValuePicker
+            target={editing.target}
+            value={editing.code ?? ''}
+            param={editing.param}
+            choices={editing.targets}
+            prompt={createPromptMessage(editing.param)}
+            searchKey="code"
+            onSelect={handleSelectValue}
+            onCancel={() => setEditing(null)}
+          />
+        </Modal>
+      )}
+    </div>
   )
 }
 
@@ -129,8 +122,8 @@ Key.propTypes = {
   }),
   rotation: PropTypes.shape({
     a: PropTypes.number,
-    rx: PropTypes.number,
-    ry: PropTypes.number
+    x: PropTypes.number,
+    y: PropTypes.number
   }),
   size: PropTypes.shape({
     u: PropTypes.number.isRequired,

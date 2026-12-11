@@ -1,15 +1,16 @@
 import fuzzysort from 'fuzzysort'
 import PropTypes from 'prop-types'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 
 import style from './style.module.css'
 
-const cycle = (array, index, step=1) => {
+const cycle = (array, index, step = 1) => {
   const next = (index + step) % array.length
   return next < 0 ? array.length + next : next
 }
 
 function scrollIntoViewIfNeeded (element, alignToTop) {
+  if (!element || !element.offsetParent) return
   const scroll = element.offsetParent.scrollTop
   const height = element.offsetParent.offsetHeight
   const top = element.offsetTop
@@ -21,8 +22,16 @@ function scrollIntoViewIfNeeded (element, alignToTop) {
 }
 
 function ValuePicker (props) {
-  const { value, prompt, choices, searchKey, searchThreshold, showAllThreshold } = props
-  const { onCancel, onSelect } = props
+  const {
+    value = '',
+    prompt,
+    choices,
+    searchKey,
+    searchThreshold,
+    showAllThreshold,
+    onCancel,
+    onSelect
+  } = props
 
   const listRef = useRef(null)
 
@@ -32,9 +41,9 @@ function ValuePicker (props) {
 
   const results = useMemo(() => {
     const options = { key: searchKey, limit: 30 }
-    const filtered = fuzzysort.go(query, choices, options)
+    const filtered = query ? fuzzysort.go(query, choices, options) : []
 
-    if (showAll || searchThreshold > choices.length) {
+    if (showAll || searchThreshold >= choices.length) {
       return choices
     } else if (!query) {
       return choices.slice(0, searchThreshold)
@@ -54,23 +63,17 @@ function ValuePicker (props) {
     )
   }, [showAll, choices, searchThreshold, showAllThreshold])
 
-  const handleClickResult = useMemo(() => function(result) {
+  const handleClickResult = useCallback(result => {
     onSelect(result)
   }, [onSelect])
 
-  const handleClickOutside = useMemo(() => function(event) {
-    if (!listRef.current.contains(event.target)) {
-      onCancel()
-    }
-  }, [listRef, onCancel])
-
-  const handleSelectActive = useMemo(() => function() {
+  const handleSelectActive = useCallback(() => {
     if (results.length > 0 && highlighted !== null) {
       handleClickResult(results[highlighted])
     }
   }, [results, highlighted, handleClickResult])
 
-  const setHighlightPosition = useMemo(() => function(initial, offset) {
+  const setHighlightPosition = useCallback((initial, offset) => {
     if (results.length === 0) {
       setHighlighted(null)
       return
@@ -89,39 +92,31 @@ function ValuePicker (props) {
 
     scrollIntoViewIfNeeded(element, false)
     setHighlighted(next)
-  }, [results, highlighted, setHighlighted])
+  }, [results, highlighted])
 
-  const handleHighlightNext = useMemo(() => function() {
+  const handleHighlightNext = useCallback(() => {
     setHighlightPosition(0, 1)
   }, [setHighlightPosition])
 
-  const handleHightightPrev = useMemo(() => function() {
+  const handleHighlightPrev = useCallback(() => {
     setHighlightPosition(results.length - 1, -1)
   }, [setHighlightPosition, results])
 
-  const handleKeyPress = useMemo(() => function(event) {
-    setQuery(event.target.value)
-  }, [setQuery])
-
-  const handleKeyDown = useMemo(() => function (event) {
+  const handleKeyDown = useCallback(event => {
     const mapping = {
       ArrowDown: handleHighlightNext,
-      ArrowUp: handleHightightPrev,
+      ArrowUp: handleHighlightPrev,
       Enter: handleSelectActive,
       Escape: onCancel
     }
 
     const action = mapping[event.key]
     if (action) {
+      event.preventDefault()
       event.stopPropagation()
       action()
     }
-  }, [
-    handleHighlightNext,
-    handleHightightPrev,
-    handleSelectActive,
-    onCancel
-  ])
+  }, [handleHighlightNext, handleHighlightPrev, handleSelectActive, onCancel])
 
   const focusSearch = useCallback(node => {
     if (node) {
@@ -130,23 +125,27 @@ function ValuePicker (props) {
     }
   }, [])
 
-  useEffect(() => {
-    document.body.addEventListener('click', handleClickOutside)
-
-    return () => {
-      document.body.removeEventListener('click', handleClickOutside)
-    }
-  }, [handleClickOutside])
-
   return (
     <div className={style.dialog} onKeyDown={handleKeyDown}>
-      <p>{prompt}</p>
+      <div className={style.header}>
+        <p>{prompt}</p>
+        <button
+          type="button"
+          className={style['close-btn']}
+          aria-label="Close picker"
+          onClick={onCancel}
+        >
+          ×
+        </button>
+      </div>
       {choices.length > searchThreshold && (
         <input
           ref={focusSearch}
           type="text"
-          value={query !== null ? query : value}
-          onChange={handleKeyPress}
+          aria-label={prompt}
+          placeholder="Search..."
+          value={query !== null ? query : String(value ?? '')}
+          onChange={e => setQuery(e.target.value)}
         />
       )}
       <ul className={style.results} ref={listRef}>
@@ -160,22 +159,27 @@ function ValuePicker (props) {
             onMouseOver={() => setHighlightPosition(i)}
           >
             {result.search ? (
-              <span dangerouslySetInnerHTML={{
-                __html: fuzzysort.highlight(result.search)
-              }} />
+              <span
+                dangerouslySetInnerHTML={{
+                  __html: fuzzysort.highlight(result.search)
+                }}
+              />
             ) : (
-              <span>
-                {result[searchKey]}
-              </span>
+              <span>{result[searchKey]}</span>
+            )}
+            {result.description && (
+              <span className={style.desc}>{result.description}</span>
             )}
           </li>
         ))}
       </ul>
       {choices.length > searchThreshold && (
         <div className={style['choices-counter']}>
-          Total choices: {choices.length}.
+          <span>Total choices: {choices.length}.</span>
           {enableShowAllButton && (
-            <button onClick={setShowAll(true)}>Show all</button>
+            <button type="button" onClick={() => setShowAll(true)}>
+              Show all
+            </button>
           )}
         </div>
       )}
@@ -184,13 +188,16 @@ function ValuePicker (props) {
 }
 
 ValuePicker.propTypes = {
-  target: PropTypes.object.isRequired,
+  target: PropTypes.object,
   choices: PropTypes.array.isRequired,
   param: PropTypes.oneOfType([
     PropTypes.string,
     PropTypes.object
   ]).isRequired,
-  value: PropTypes.string.isRequired,
+  value: PropTypes.oneOfType([
+    PropTypes.string,
+    PropTypes.number
+  ]),
   prompt: PropTypes.string.isRequired,
   searchKey: PropTypes.string.isRequired,
   searchThreshold: PropTypes.number,
@@ -200,8 +207,9 @@ ValuePicker.propTypes = {
 }
 
 ValuePicker.defaultProps = {
+  value: '',
   searchThreshold: 10,
-  showAllThreshold: 50
+  showAllThreshold: 80
 }
 
 export default ValuePicker

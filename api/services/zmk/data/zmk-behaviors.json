@@ -41,6 +41,9 @@
       "code": "BT_CLR",
       "description": "Clear bond information between the keyboard and host for the selected profile."
     }, {
+      "code": "BT_CLR_ALL",
+      "description": "Clear bond information for all Bluetooth profiles."
+    }, {
       "code": "BT_NXT",
       "description": "Switch to the next profile, cycling through to the first one when the end is reached."
     }, {
@@ -49,6 +52,14 @@
     }, {
       "code": "BT_SEL",
       "description": "Select the 0-indexed profile by number. Please note: this definition must include a number as an argument in the keymap to work correctly. eg. BT_SEL 0",
+      "additionalParams": [{
+        "name": "index",
+        "type": "integer",
+        "enum": [0, 1, 2, 3, 4]
+      }]
+    }, {
+      "code": "BT_DISC",
+      "description": "Disconnect the specified inactive Bluetooth profile by 0-indexed number.",
       "additionalParams": [{
         "name": "index",
         "type": "integer",
@@ -75,7 +86,8 @@
   {
     "code": "&lt",
     "name": "Layer Tap",
-    "params": ["layer", "code"]
+    "params": ["layer", "code"],
+    "includes": ["#include <dt-bindings/zmk/keys.h>"]
   },
   {
     "code": "&mo",
@@ -85,7 +97,8 @@
   {
     "code": "&mt",
     "name": "Mod Tap",
-    "params": ["mod", "code"]
+    "params": ["mod", "code"],
+    "includes": ["#include <dt-bindings/zmk/keys.h>"]
   },
   {
     "code": "&out",
@@ -94,19 +107,34 @@
     "includes": ["#include <dt-bindings/zmk/outputs.h>"],
     "commands": [{
       "code": "OUT_BLE",
-      "description": "Prefer sending to USB"
+      "description": "Prefer sending to Bluetooth"
     }, {
       "code": "OUT_USB",
-      "description": "Prefer sending to the current bluetooth profile"
+      "description": "Prefer sending to USB"
     }, {
       "code": "OUT_TOG",
       "description": "Toggle between USB and BLE"
+    }, {
+      "code": "OUT_NONE",
+      "description": "Disable all output routing"
     }]
   },
   {
     "code": "&sk",
     "name": "Sticky Key",
-    "params": ["code"]
+    "params": ["code"],
+    "includes": ["#include <dt-bindings/zmk/keys.h>"]
+  },
+  {
+    "code": "&kt",
+    "name": "Key Toggle",
+    "params": ["code"],
+    "includes": ["#include <dt-bindings/zmk/keys.h>"]
+  },
+  {
+    "code": "&gresc",
+    "name": "Grave/Escape",
+    "params": []
   },
   {
     "code": "&sl",
@@ -124,14 +152,93 @@
     "params": ["layer"]
   },
   {
-    "code": "&reset",
-    "name": "Reset",
+    "code": "&sys_reset",
+    "name": "System Reset",
     "params": []
   },
   {
     "code": "&bootloader",
     "name": "Bootloader",
     "params": []
+  },
+  {
+    "code": "&soft_off",
+    "name": "Soft Off",
+    "params": []
+  },
+  {
+    "code": "&studio_unlock",
+    "name": "ZMK Studio Unlock",
+    "params": []
+  },
+  {
+    "code": "&mkp",
+    "name": "Mouse Key Press",
+    "params": ["command"],
+    "includes": ["#include <dt-bindings/zmk/pointing.h>"],
+    "commands": [{
+      "code": "LCLK",
+      "description": "Left mouse button click (MB1)"
+    }, {
+      "code": "RCLK",
+      "description": "Right mouse button click (MB2)"
+    }, {
+      "code": "MCLK",
+      "description": "Middle mouse button click (MB3)"
+    }, {
+      "code": "MB1",
+      "description": "Mouse button 1 (Left)"
+    }, {
+      "code": "MB2",
+      "description": "Mouse button 2 (Right)"
+    }, {
+      "code": "MB3",
+      "description": "Mouse button 3 (Middle)"
+    }, {
+      "code": "MB4",
+      "description": "Mouse button 4 (Back)"
+    }, {
+      "code": "MB5",
+      "description": "Mouse button 5 (Forward)"
+    }]
+  },
+  {
+    "code": "&mmv",
+    "name": "Mouse Move",
+    "params": ["command"],
+    "includes": ["#include <dt-bindings/zmk/pointing.h>"],
+    "commands": [{
+      "code": "MOVE_UP",
+      "description": "Move pointer up"
+    }, {
+      "code": "MOVE_DOWN",
+      "description": "Move pointer down"
+    }, {
+      "code": "MOVE_LEFT",
+      "description": "Move pointer left"
+    }, {
+      "code": "MOVE_RIGHT",
+      "description": "Move pointer right"
+    }]
+  },
+  {
+    "code": "&msc",
+    "name": "Mouse Scroll",
+    "params": ["command"],
+    "includes": ["#include <dt-bindings/zmk/pointing.h>"],
+    "commands": [{
+      "code": "SCRL_UP",
+      "description": "Scroll up"
+    }, {
+      "code": "SCRL_DOWN",
+      "description": "Scroll down"
+    }, {
+      "code": "SCRL_LEFT",
+      "description": "Scroll left"
+    }, {
+      "code": "SCRL_RIGHT",
+      "description": "Scroll right"
+    }]
   },
   {
     "code": "&rgb_ug",
@@ -141,6 +248,12 @@
     "commands": [{
       "code": "RGB_TOG",
       "description": "Toggles the RGB feature on and off"
+    }, {
+      "code": "RGB_ON",
+      "description": "Turn on RGB underglow"
+    }, {
+      "code": "RGB_OFF",
+      "description": "Turn off RGB underglow"
     }, {
       "code": "RGB_HUI",
       "description": "Increases the hue of the RGB feature"

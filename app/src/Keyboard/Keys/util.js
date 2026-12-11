@@ -5,34 +5,34 @@ import { getBehaviourParams } from '../../keymap'
 
 export function makeIndex (tree) {
   const index = []
-  ;(function traverse(tree) {
-    const params = tree.params || []
-    index.push(tree)
+  ;(function traverse (node) {
+    const params = node.params || []
+    index.push(node)
     params.forEach(traverse)
   })(tree)
 
   return index
 }
 
-export function isSimple(normalized) {
+export function isSimple (normalized) {
   const [first] = normalized.params
   const symbol = get(first, 'source.symbol', get(first, 'source.code', ''))
-  const shortSymbol = symbol.length === 1
+  const shortSymbol = String(symbol).length === 1
   const singleParam = normalized.params.length === 1
   return singleParam && shortSymbol
 }
 
-export function isComplex(normalized, behaviourParams) {
+export function isComplex (normalized, behaviourParams) {
   const [first] = normalized.params
   const symbol = get(first, 'source.symbol', get(first, 'value', ''))
-  const isLongSymbol = symbol.length > 4
+  const isLongSymbol = String(symbol).length > 4
   const isMultiParam = behaviourParams.length > 1
   const isNestedParam = get(first, 'params', []).length > 0
 
   return isLongSymbol || isMultiParam || isNestedParam
 }
 
-export function createPromptMessage(param) {
+export function createPromptMessage (param) {
   const promptMapping = {
     layer: 'Select layer',
     mod: 'Select modifier',
@@ -41,49 +41,51 @@ export function createPromptMessage(param) {
     keycode: 'Select key code'
   }
 
-  if (param.name) {
+  if (param && param.name) {
     return `Select ${param.name}`
   }
 
-  return (
-    promptMapping[param] ||
-    promptMapping.keycode
-  )
+  return promptMapping[param] || promptMapping.keycode
 }
 
-export function hydrateTree(value, params, sources) {
+export function hydrateTree (value, params = [], sources) {
   const bind = value
-  const behaviour = get(sources.behaviours, bind)
+  const behaviour = get(sources, ['behaviours', bind]) || {
+    code: bind,
+    name: bind,
+    params: params.map(() => 'raw'),
+    commands: []
+  }
   const behaviourParams = getBehaviourParams(params, behaviour)
   const commands = keyBy(behaviour.commands, 'code')
 
-  function getSourceValue(value, as) {
-    if (as === 'command') return commands[value]
-    if (as === 'raw' || as.enum) return { code: value }
-    return sources?.[as]?.[value]
+  function getSourceValue (val, as) {
+    if (as === 'command') return commands[val] || (val !== undefined ? { code: val } : undefined)
+    if (as === 'raw' || (as && as.enum)) return val !== undefined ? { code: val } : undefined
+    return sources?.[as]?.[val] || (val !== undefined ? { code: val } : undefined)
   }
 
-  function hydrateNode(node, as) {
+  function hydrateNode (node, as) {
     if (!node) {
       return { value: undefined, params: [] }
     }
-    const { value, params } = node
-    const source = getSourceValue(value, as)
+    const { value: nodeVal, params: nodeParams = [] } = node
+    const source = getSourceValue(nodeVal, as)
 
     return {
-      value,
+      value: nodeVal,
       source,
-      params: get(source, 'params', []).map((as, i) => (
-        hydrateNode(params[i], as)
-      ))
+      params: get(source, 'params', []).map((childAs, i) =>
+        hydrateNode(nodeParams[i], childAs)
+      )
     }
   }
 
   return {
     value,
     source: behaviour,
-    params: behaviourParams.map((as, i) => (
+    params: behaviourParams.map((as, i) =>
       hydrateNode(params[i], as)
-    ))
+    )
   }
 }

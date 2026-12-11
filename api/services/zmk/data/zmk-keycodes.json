@@ -5547,5 +5547,96 @@
       "ios": null
     },
     "footnotes": {}
+  },
+  {
+    "names": ["GLOBE", "C_AC_NEXT_KEYBOARD_LAYOUT_SELECT"],
+    "description": "Globe / Next Keyboard Layout",
+    "context": "Consumer AC",
+    "clarify": false,
+    "documentation": "https://usb.org/sites/default/files/hut1_2.pdf",
+    "os": {
+      "windows": null,
+      "linux": null,
+      "android": null,
+      "macos": true,
+      "ios": true
+    },
+    "footnotes": {},
+    "symbol": "🌐"
+  },
+  {
+    "names": ["C_AC_DESKTOP_SHOW_ALL_APPLICATIONS"],
+    "description": "Show All Applications",
+    "context": "Consumer AC",
+    "clarify": false,
+    "documentation": "https://usb.org/sites/default/files/hut1_2.pdf",
+    "os": {
+      "windows": null,
+      "linux": null,
+      "android": null,
+      "macos": true,
+      "ios": true
+    },
+    "footnotes": {}
+  },
+  {
+    "names": ["C_SUBTITLES"],
+    "description": "Closed Captions / Subtitles",
+    "context": "Consumer Media",
+    "clarify": false,
+    "documentation": "https://usb.org/sites/default/files/hut1_2.pdf",
+    "os": {
+      "windows": true,
+      "linux": true,
+      "android": true,
+      "macos": true,
+      "ios": true
+    },
+    "footnotes": {}
+  },
+  {
+    "names": ["SYSTEM_POWER", "SYS_PWR"],
+    "description": "System Power",
+    "context": "System",
+    "clarify": false,
+    "documentation": "https://usb.org/sites/default/files/hut1_2.pdf",
+    "os": {
+      "windows": true,
+      "linux": true,
+      "android": true,
+      "macos": true,
+      "ios": null
+    },
+    "footnotes": {}
+  },
+  {
+    "names": ["SYSTEM_SLEEP", "SYS_SLEEP"],
+    "description": "System Sleep",
+    "context": "System",
+    "clarify": false,
+    "documentation": "https://usb.org/sites/default/files/hut1_2.pdf",
+    "os": {
+      "windows": true,
+      "linux": true,
+      "android": true,
+      "macos": true,
+      "ios": null
+    },
+    "footnotes": {}
+  },
+  {
+    "names": ["SYSTEM_WAKE_UP", "SYS_WAKE"],
+    "description": "System Wake Up",
+    "context": "System",
+    "clarify": false,
+    "documentation": "https://usb.org/sites/default/files/hut1_2.pdf",
+    "os": {
+      "windows": true,
+      "linux": true,
+      "android": true,
+      "macos": true,
+      "ios": null
+    },
+    "footnotes": {}
   }
 ]
