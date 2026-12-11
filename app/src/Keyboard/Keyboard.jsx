@@ -8,6 +8,7 @@ import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
 import Icon from '../Common/Icon'
 import KeyboardLayout from './KeyboardLayout'
+import KeyBindingModal from './KeyEditor/KeyBindingModal'
 import LayerSelector from './LayerSelector'
 import { getKeyBoundingBox } from '../key-units'
 import { DefinitionsContext, SearchContext } from '../providers'
@@ -19,15 +20,21 @@ function Keyboard (props) {
   const [renaming, setRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [editingKey, setEditingKey] = useState(null)
 
   const activeLayer = controlledLayer !== undefined ? controlledLayer : internalLayer
 
   const setActiveLayer = useCallback(layer => {
     setRenaming(false)
     setConfirmDelete(false)
+    setEditingKey(null)
     setInternalLayer(layer)
     onActiveLayerChange?.(layer)
   }, [onActiveLayerChange])
+
+  useEffect(() => {
+    setEditingKey(null)
+  }, [keymap])
 
   useEffect(() => {
     if (!keymap?.layers?.length) return
@@ -300,11 +307,38 @@ function Keyboard (props) {
                   layout={layout}
                   offset={layoutOffset}
                   bindings={keymap.layers[safeLayerIndex] || []}
-                  onUpdate={event => handleUpdateLayer(safeLayerIndex, event)}
+                  onSelectKey={(keyIndex, initialSlot) => setEditingKey({ keyIndex, initialSlot })}
                 />
               )}
             </div>
           </div>
+
+          {editingKey && isReady && (
+            <KeyBindingModal
+              layout={layout}
+              keyIndex={editingKey.keyIndex}
+              layerName={activeLayerName}
+              binding={{
+                ...(keymap.layers[safeLayerIndex]?.[editingKey.keyIndex] || { value: '&none', params: [] }),
+                initialSlot: editingKey.initialSlot
+              }}
+              sources={sources}
+              behaviours={mergedBehaviours}
+              keycodes={keycodes}
+              availableLayers={availableLayers}
+              onApply={updatedBinding => {
+                const currentLayer = keymap.layers[safeLayerIndex] || []
+                const nextLayer = layout.map((_, idx) =>
+                  idx === editingKey.keyIndex
+                    ? updatedBinding
+                    : (currentLayer[idx] || { value: '&none', params: [] })
+                )
+                handleUpdateLayer(safeLayerIndex, nextLayer)
+                setEditingKey(null)
+              }}
+              onClose={() => setEditingKey(null)}
+            />
+          )}
         </SearchContext.Provider>
 
         <p className={styles['stage-hint']}>

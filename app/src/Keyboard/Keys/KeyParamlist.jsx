@@ -9,7 +9,7 @@ import { SettingsContext } from '../../providers'
 import { detectModifierChord } from '../../zmk/displayFormat'
 
 function KeyParamlist (props) {
-  const { index, params, values, onSelect, root } = props
+  const { index, params, values, onSelect, root, parentRootIndex } = props
   const settings = useContext(SettingsContext)
 
   return (
@@ -19,6 +19,7 @@ function KeyParamlist (props) {
       data-param-count={params.length}
     >
       {params.map((param, i) => {
+        const rootIndex = root ? i : parentRootIndex
         const node = values[i]
         const chordInfo = (settings.displayMode !== 'raw' && settings.compactModChords && node)
           ? detectModifierChord(node)
@@ -37,7 +38,8 @@ function KeyParamlist (props) {
                     target: event.target,
                     codeIndex: index.indexOf(node),
                     code: node.value,
-                    param
+                    param,
+                    rootIndex
                   })
                 }}
               >
@@ -47,6 +49,7 @@ function KeyParamlist (props) {
                 index={index}
                 params={['code']}
                 values={[inner]}
+                parentRootIndex={rootIndex}
                 onSelect={onSelect}
               />
             </span>
@@ -60,13 +63,14 @@ function KeyParamlist (props) {
               param={param}
               value={get(node, 'value')}
               source={get(node, 'source')}
-              onSelect={onSelect}
+              onSelect={evt => onSelect({ ...evt, rootIndex })}
             />
             {get(node, 'source.params.length') > 0 ? (
               <KeyParamlist
                 index={index}
                 params={get(node, 'source.params')}
                 values={get(node, 'params')}
+                parentRootIndex={rootIndex}
                 onSelect={onSelect}
               />
             ) : null}

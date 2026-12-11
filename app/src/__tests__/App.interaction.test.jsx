@@ -172,21 +172,44 @@ describe('App interactive UI flows', () => {
     expect(screen.queryByText('Gaming', { selector: 'h2' })).not.toBeInTheDocument()
   })
 
-  it('opens ValuePicker when clicking a key and keeps it open while typing', async () => {
+  it('opens unified KeyBindingModal, toggles modifiers, switches behavior to &lt, and applies', async () => {
     render(<App />)
     expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
 
     const qKey = screen.getAllByText('Q').find(el => el.tagName === 'SPAN')
     fireEvent.click(qKey)
 
-    const searchInput = await screen.findByPlaceholderText('Search...')
-    fireEvent.change(searchInput, { target: { value: 'ENTER' } })
-    await flushMicrotasks()
-    expect(screen.getByPlaceholderText('Search...')).toBeInTheDocument()
+    expect(await screen.findByText(/Edit Key #2/i)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close picker' }))
+    // Toggle L-Ctrl and L-Shift modifier pills
+    fireEvent.click(screen.getByRole('button', { name: 'L-Ctrl' }))
+    fireEvent.click(screen.getByRole('button', { name: 'L-Shift' }))
+    await flushMicrotasks()
+    expect(screen.getByText('&kp LC(LS(Q))')).toBeInTheDocument()
+
+    // Quick-switch behavior to &lt -> auto-selects Layer slot -> pick layer 1 -> auto-selects Key Code
+    fireEvent.click(screen.getByRole('button', { name: '&lt', exact: true }))
+    await flushMicrotasks()
+    expect(screen.getByText(/Edit Key #2/i)).toBeInTheDocument()
+
+    const layerOption = screen.getByRole('option', { name: /1\s*Lower/i })
+    fireEvent.click(layerOption)
+    await flushMicrotasks()
+
+    const searchInput = await screen.findByLabelText('Search keycodes')
+    fireEvent.change(searchInput, { target: { value: 'BACKSPACE' } })
+    await flushMicrotasks()
+    expect(screen.getByLabelText('Search keycodes')).toBeInTheDocument()
+
+    const bkspOption = screen.getAllByRole('option').find(el => el.textContent.includes('BACKSPACE'))
+    fireEvent.click(bkspOption)
+    await flushMicrotasks()
+    expect(screen.getByText('&lt 1 LC(LS(BACKSPACE))')).toBeInTheDocument()
+
+    // Apply updates the key on the board and closes the modal
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
     await waitFor(() => {
-      expect(screen.queryByPlaceholderText('Search...')).not.toBeInTheDocument()
+      expect(screen.queryByText(/Edit Key #2/i)).not.toBeInTheDocument()
     })
   })
 

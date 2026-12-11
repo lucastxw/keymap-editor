@@ -278,8 +278,9 @@ dialog.app-dialog {
   background-color: var(--bg-surface);
   color: var(--text-primary);
   padding: 0;
-  max-width: min(92vw, 760px);
+  max-width: min(94vw, 860px);
   max-height: 90vh;
+  overflow: hidden;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
 }
 

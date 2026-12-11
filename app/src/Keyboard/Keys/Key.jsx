@@ -1,7 +1,5 @@
-import cloneDeep from 'lodash/cloneDeep'
-import pick from 'lodash/pick'
 import PropTypes from 'prop-types'
-import { useContext, useState } from 'react'
+import { useContext } from 'react'
 
 import { SearchContext, SettingsContext } from '../../providers'
 import { getBehaviourParams } from '../../keymap'
@@ -11,7 +9,6 @@ import { shouldShowBehaviorBadge } from '../../zmk/displayFormat'
 import KeyParamlist from './KeyParamlist'
 import * as keyPropTypes from './keyPropTypes'
 import {
-  createPromptMessage,
   hydrateTree,
   isSimple,
   isComplex,
@@ -19,15 +16,11 @@ import {
 } from './util'
 import styles from './styles.module.css'
 
-import Modal from '../../Common/Modal'
-import ValuePicker from '../../ValuePicker'
-
 function Key (props) {
-  const { getSearchTargets, sources } = useContext(SearchContext)
+  const { sources } = useContext(SearchContext)
   const settings = useContext(SettingsContext)
   const { position, rotation, size } = props
-  const { label, value, params = [], onUpdate } = props
-  const [editing, setEditing] = useState(null)
+  const { label, value, params = [], onEdit } = props
 
   const normalized = hydrateTree(value, params, sources)
   const behaviour = normalized.source
@@ -36,39 +29,18 @@ function Key (props) {
   const index = makeIndex(normalized)
   const positioningStyle = getKeyStyles(position, size, rotation)
 
+  function handleKeyClick () {
+    onEdit(behaviourParams.length > 0 ? 0 : 'behaviour')
+  }
+
   function handleSelectCode (event) {
-    const nextEditing = pick(event, ['target', 'codeIndex', 'code', 'param'])
-    nextEditing.targets = getSearchTargets(nextEditing.param, value) || []
-    setEditing(nextEditing)
+    const slot = typeof event.rootIndex === 'number' ? event.rootIndex : 0
+    onEdit(slot)
   }
 
   function handleSelectBehaviour (event) {
     event.stopPropagation()
-    setEditing({
-      target: event.target,
-      targets: getSearchTargets('behaviour', value) || [],
-      codeIndex: 0,
-      code: value,
-      param: 'behaviour'
-    })
-  }
-
-  function handleSelectValue (source) {
-    const { codeIndex } = editing
-    const updated = cloneDeep(normalized)
-    const updatedIndex = makeIndex(updated)
-    const targetCode = updatedIndex[codeIndex]
-
-    if (targetCode) {
-      targetCode.value = source.code
-      targetCode.params = []
-    }
-    updatedIndex.forEach(node => {
-      delete node.source
-    })
-
-    setEditing(null)
-    onUpdate(pick(updated, ['value', 'params']))
+    onEdit('behaviour')
   }
 
   const hideBadge = behaviour && !shouldShowBehaviorBadge(behaviour.code, settings)
@@ -84,7 +56,8 @@ function Key (props) {
       data-simple={isSimple(normalized)}
       data-long={isComplex(normalized, behaviourParams)}
       data-hide-badge={hideBadge ? 'true' : undefined}
-      style={positioningStyle}
+      style={{ ...positioningStyle, cursor: 'pointer' }}
+      onClick={handleKeyClick}
     >
       {behaviour ? (
         <span
@@ -113,23 +86,6 @@ function Key (props) {
                 : value.replace(/^&/, '')}
         </span>
       )}
-      {editing && (
-        <Modal
-          ariaLabel={createPromptMessage(editing.param)}
-          onClose={() => setEditing(null)}
-        >
-          <ValuePicker
-            target={editing.target}
-            value={editing.code ?? ''}
-            param={editing.param}
-            choices={editing.targets}
-            prompt={createPromptMessage(editing.param)}
-            searchKey="code"
-            onSelect={handleSelectValue}
-            onCancel={() => setEditing(null)}
-          />
-        </Modal>
-      )}
     </div>
   )
 }
@@ -151,7 +107,7 @@ Key.propTypes = {
   label: PropTypes.string,
   value: keyPropTypes.value.isRequired,
   params: PropTypes.arrayOf(keyPropTypes.node),
-  onUpdate: PropTypes.func.isRequired
+  onEdit: PropTypes.func.isRequired
 }
 
 export default Key

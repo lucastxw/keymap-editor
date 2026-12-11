@@ -1,6 +1,5 @@
 import pick from 'lodash/pick'
 import PropTypes from 'prop-types'
-import { useCallback } from 'react'
 
 import Key from './Keys/Key'
 
@@ -27,21 +26,13 @@ const size = key => {
 }
 
 function KeyboardLayout (props) {
-  const { layout, bindings, offset, onUpdate } = props
+  const { layout, bindings, offset, onSelectKey } = props
   const normalized = layout.map((_, i) => (
     bindings[i] || {
       value: '&none',
       params: []
     }
   ))
-
-  const handleUpdateBind = useCallback((keyIndex, updateBinding) => {
-    onUpdate([
-      ...normalized.slice(0, keyIndex),
-      updateBinding,
-      ...normalized.slice(keyIndex + 1)
-    ])
-  }, [normalized, onUpdate])
 
   return (
     <div style={{ position: 'relative' }}>
@@ -54,7 +45,7 @@ function KeyboardLayout (props) {
           label={key.label}
           value={normalized[i].value}
           params={normalized[i].params}
-          onUpdate={bind => handleUpdateBind(i, bind)}
+          onEdit={slot => onSelectKey(i, slot)}
         />
       ))}
     </div>
@@ -68,7 +59,7 @@ KeyboardLayout.propTypes = {
     x: PropTypes.number,
     y: PropTypes.number
   }),
-  onUpdate: PropTypes.func.isRequired
+  onSelectKey: PropTypes.func.isRequired
 }
 
 export default KeyboardLayout
