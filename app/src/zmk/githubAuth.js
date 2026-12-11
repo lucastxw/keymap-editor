@@ -114,3 +114,50 @@ export async function commitKeymapToRepo ({
 
   return result
 }
+
+export async function fetchLatestWorkflowRun (repo, branch, token) {
+  const headers = buildGitHubHeaders(token)
+  const { data } = await axios.get(
+    `${GITHUB_API}/repos/${repo}/actions/runs?branch=${encodeURIComponent(branch)}&per_page=1`,
+    { headers }
+  )
+  const run = data?.workflow_runs?.[0]
+  if (!run) return null
+
+  return {
+    id: run.id,
+    name: run.name,
+    status: run.status,
+    conclusion: run.conclusion,
+    headSha: run.head_sha ? run.head_sha.slice(0, 7) : '',
+    htmlUrl: run.html_url,
+    createdAt: run.created_at,
+    updatedAt: run.updated_at
+  }
+}
+
+export async function fetchWorkflowRunArtifacts (repo, runId, token) {
+  const headers = buildGitHubHeaders(token)
+  const { data } = await axios.get(
+    `${GITHUB_API}/repos/${repo}/actions/runs/${runId}/artifacts`,
+    { headers }
+  )
+  return data?.artifacts || []
+}
+
+export async function downloadWorkflowArtifact (repo, artifactId, artifactName, token) {
+  const headers = buildGitHubHeaders(token)
+  const { data: blob } = await axios.get(
+    `${GITHUB_API}/repos/${repo}/actions/artifacts/${artifactId}/zip`,
+    { headers, responseType: 'blob' }
+  )
+
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${artifactName || 'firmware'}.zip`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}

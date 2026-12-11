@@ -298,3 +298,81 @@ dialog.app-dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
 }
+
+.build-status-group {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background-color: var(--bg-surface-alt, var(--bg-surface));
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  overflow: hidden;
+  height: 32px;
+}
+
+.build-status-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+a.build-status-link:hover {
+  background-color: var(--bg-hover, rgba(128, 128, 128, 0.12));
+}
+
+.build-status-time {
+  font-size: 0.75rem;
+  opacity: 0.78;
+}
+
+.build-status-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  height: 100%;
+  border: none;
+  border-left: 1px solid rgba(128, 128, 128, 0.2);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+
+.build-status-action:hover:not(:disabled) {
+  background-color: var(--bg-hover, rgba(128, 128, 128, 0.14));
+}
+
+.build-status-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.build-status-success {
+  border-color: rgba(46, 160, 67, 0.55);
+  background-color: rgba(46, 160, 67, 0.14);
+  color: #2ea043;
+}
+
+.build-status-running {
+  border-color: rgba(56, 139, 253, 0.55);
+  background-color: rgba(56, 139, 253, 0.14);
+  color: #388bfd;
+}
+
+.build-status-failure {
+  border-color: rgba(217, 83, 79, 0.55);
+  background-color: rgba(217, 83, 79, 0.14);
+  color: #d9534f;
+}
+
+.build-status-neutral {
+  color: var(--text-muted);
+}

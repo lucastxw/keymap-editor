@@ -18,6 +18,7 @@ import github from './Pickers/Github/api'
 import Icon from './Common/Icon'
 import ExportModal from './export/ExportModal'
 import SettingsModal from './Settings/SettingsModal'
+import BuildStatusBadge from './Pickers/BuildStatusBadge'
 import { generateKeymapDts, generateKeymapJson } from './zmk/generator'
 import { commitKeymapToRepo } from './zmk/githubAuth'
 
@@ -33,6 +34,7 @@ function App () {
   const [activeLayer, setActiveLayer] = useState(0)
   const [saving, setSaving] = useState(false)
   const [commitStatus, setCommitStatus] = useState(null)
+  const [commitCount, setCommitCount] = useState(0)
   const [copied, setCopied] = useState(false)
   const [exportModalOpen, setExportModalOpen] = useState(false)
   const [settingsModalOpen, setSettingsModalOpen] = useState(false)
@@ -87,6 +89,7 @@ function App () {
           setSourceOther(prev => ({ ...prev, rawDts: content }))
         }
         setCommitStatus({ type: 'success', text: `Committed changes to ${sourceOther.repo} (${sourceOther.branch}).` })
+        setCommitCount(c => c + 1)
       } catch (err) {
         setCommitStatus({
           type: 'error',
@@ -255,6 +258,14 @@ function App () {
                     {saving ? 'Saving' : 'Commit Changes'}
                     {saving && <Spinner />}
                   </button>
+                )}
+                {(source === 'github-public' || source === 'github-auth') && sourceOther?.repo && sourceOther?.branch && (
+                  <BuildStatusBadge
+                    repo={sourceOther.repo}
+                    branch={sourceOther.branch}
+                    token={sourceOther.githubToken}
+                    commitCount={commitCount}
+                  />
                 )}
               </div>
             )}
