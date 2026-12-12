@@ -39,6 +39,7 @@ import {
 } from './zmk/studioClient'
 
 const THEME_STORAGE_KEY = 'keymap_editor_theme'
+const MAX_UNDO_HISTORY = 50
 
 function App () {
   const [definitions, setDefinitions] = useState(null)
@@ -47,6 +48,8 @@ function App () {
   const [layout, setLayout] = useState(null)
   const [keymap, setKeymap] = useState(null)
   const [editingKeymap, setEditingKeymap] = useState(null)
+  const [undoStack, setUndoStack] = useState([])
+  const [redoStack, setRedoStack] = useState([])
   const [activeLayer, setActiveLayer] = useState(0)
   const [saving, setSaving] = useState(false)
   const [commitStatus, setCommitStatus] = useState(null)
@@ -185,6 +188,8 @@ function App () {
     setLayout(nextLayout)
     setKeymap(nextKeymap)
     setEditingKeymap(null)
+    setUndoStack([])
+    setRedoStack([])
     setConfText(other?.confFile?.text || '')
     setConfDirty(false)
     setCommitStatus(null)
@@ -203,31 +208,88 @@ function App () {
     setDefinitions({ keycodes, behaviours })
   }, [])
 
-  const handleUpdateKeymap = useCallback(async updated => {
-    const prev = editingKeymap || keymap
-    setEditingKeymap(updated)
-
-    if (source === 'zmk-studio' && sourceOther?.studioConn && prev?.layers && updated?.layers) {
-      const layerIds = sourceOther.studioMeta?.layerIds || []
-      const codeMap = sourceOther.studioMeta?.codeToBehaviorId || {}
-      for (let lIdx = 0; lIdx < updated.layers.length; lIdx++) {
-        const layerId = layerIds[lIdx]
-        if (layerId === undefined) continue
-        const oldLayer = prev.layers[lIdx] || []
-        const newLayer = updated.layers[lIdx] || []
-        for (let kIdx = 0; kIdx < newLayer.length; kIdx++) {
-          if (encodeKeyBinding(oldLayer[kIdx]) !== encodeKeyBinding(newLayer[kIdx])) {
-            try {
-              await setStudioLayerBinding(sourceOther.studioConn, layerId, kIdx, newLayer[kIdx], codeMap, sourceOther.studioMeta)
-              setCommitStatus({ type: 'success', text: `Live updated key #${kIdx + 1} on ZMK Studio device.` })
-            } catch (err) {
-              setCommitStatus({ type: 'error', text: err.message || 'Failed to push binding to ZMK Studio device.' })
-            }
+  const syncStudioLayerDiff = useCallback(async (prev, next) => {
+    if (source !== 'zmk-studio' || !sourceOther?.studioConn || !prev?.layers || !next?.layers) return
+    const layerIds = sourceOther.studioMeta?.layerIds || []
+    const codeMap = sourceOther.studioMeta?.codeToBehaviorId || {}
+    for (let lIdx = 0; lIdx < next.layers.length; lIdx++) {
+      const layerId = layerIds[lIdx]
+      if (layerId === undefined) continue
+      const oldLayer = prev.layers[lIdx] || []
+      const newLayer = next.layers[lIdx] || []
+      for (let kIdx = 0; kIdx < newLayer.length; kIdx++) {
+        if (encodeKeyBinding(oldLayer[kIdx]) !== encodeKeyBinding(newLayer[kIdx])) {
+          try {
+            await setStudioLayerBinding(sourceOther.studioConn, layerId, kIdx, newLayer[kIdx], codeMap, sourceOther.studioMeta)
+            setCommitStatus({ type: 'success', text: `Live updated key #${kIdx + 1} on ZMK Studio device.` })
+          } catch (err) {
+            setCommitStatus({ type: 'error', text: err.message || 'Failed to push binding to ZMK Studio device.' })
           }
         }
       }
     }
-  }, [editingKeymap, keymap, source, sourceOther])
+  }, [source, sourceOther])
+
+  const applyKeymapEdit = useCallback(async updated => {
+    const prev = editingKeymap || keymap
+    if (prev) {
+      setUndoStack(stack => [...stack.slice(-(MAX_UNDO_HISTORY - 1)), prev])
+      setRedoStack([])
+    }
+    setEditingKeymap(updated)
+    await syncStudioLayerDiff(prev, updated)
+  }, [editingKeymap, keymap, syncStudioLayerDiff])
+
+  const handleUpdateKeymap = applyKeymapEdit
+
+  const handleUndo = useCallback(async () => {
+    if (undoStack.length === 0) return
+    const prevSnapshot = undoStack[undoStack.length - 1]
+    const currentSnapshot = editingKeymap || keymap
+    setUndoStack(stack => stack.slice(0, -1))
+    if (currentSnapshot) {
+      setRedoStack(stack => [...stack.slice(-(MAX_UNDO_HISTORY - 1)), currentSnapshot])
+    }
+    setEditingKeymap(prevSnapshot === keymap ? null : prevSnapshot)
+    await syncStudioLayerDiff(currentSnapshot, prevSnapshot)
+  }, [undoStack, editingKeymap, keymap, syncStudioLayerDiff])
+
+  const handleRedo = useCallback(async () => {
+    if (redoStack.length === 0) return
+    const nextSnapshot = redoStack[redoStack.length - 1]
+    const currentSnapshot = editingKeymap || keymap
+    setRedoStack(stack => stack.slice(0, -1))
+    if (currentSnapshot) {
+      setUndoStack(stack => [...stack.slice(-(MAX_UNDO_HISTORY - 1)), currentSnapshot])
+    }
+    setEditingKeymap(nextSnapshot === keymap ? null : nextSnapshot)
+    await syncStudioLayerDiff(currentSnapshot, nextSnapshot)
+  }, [redoStack, editingKeymap, keymap, syncStudioLayerDiff])
+
+  useEffect(() => {
+    const onKeyDown = e => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+      const target = e.target
+      const tag = target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return
+      if (document.querySelector('[role="dialog"]')) return
+
+      const key = e.key.toLowerCase()
+      if (key === 'z' && !e.shiftKey) {
+        if (undoStack.length > 0) {
+          e.preventDefault()
+          handleUndo()
+        }
+      } else if ((key === 'z' && e.shiftKey) || (key === 'y' && !e.shiftKey)) {
+        if (redoStack.length > 0) {
+          e.preventDefault()
+          handleRedo()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [undoStack.length, redoStack.length, handleUndo, handleRedo])
 
   const handleDownloadConf = useCallback(() => {
     const blob = new Blob([confText || ''], { type: 'text/plain;charset=utf-8' })
@@ -305,7 +367,7 @@ function App () {
       const fixedLayers = activeKeymap.layers.map(layer =>
         layer.map(b => (b?.value === '&reset' ? { ...b, value: '&sys_reset' } : b))
       )
-      setEditingKeymap({ ...activeKeymap, layers: fixedLayers })
+      applyKeymapEdit({ ...activeKeymap, layers: fixedLayers })
       if (sourceOther?.rawDts) {
         setSourceOther(prev => ({ ...prev, rawDts: prev.rawDts.replace(/&reset\b/g, '&sys_reset') }))
       }
@@ -315,7 +377,7 @@ function App () {
         preferDisplayName: true
       })
       setSourceOther(prev => ({ ...prev, rawDts: fixedDts }))
-      setEditingKeymap({ ...activeKeymap })
+      applyKeymapEdit({ ...activeKeymap })
     } else if (fixId === 'bt-missing-index') {
       const fixedLayers = activeKeymap.layers.map(layer =>
         layer.map(b => {
@@ -329,9 +391,9 @@ function App () {
           return b
         })
       )
-      setEditingKeymap({ ...activeKeymap, layers: fixedLayers })
+      applyKeymapEdit({ ...activeKeymap, layers: fixedLayers })
     }
-  }, [activeKeymap, sourceOther?.rawDts])
+  }, [activeKeymap, applyKeymapEdit, layout, sourceOther?.rawDts])
 
   const handleCloseExportModal = useCallback(() => setExportModalOpen(false), [])
   const handleCloseSettingsModal = useCallback(() => setSettingsModalOpen(false), [])
@@ -372,6 +434,26 @@ function App () {
           <div className="app-toolbar-right">
             {layout && activeKeymap && (
               <div id="actions">
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  disabled={undoStack.length === 0}
+                  onClick={handleUndo}
+                  title="Undo (Ctrl+Z)"
+                  aria-label="Undo"
+                >
+                  <Icon name="undo" />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-icon"
+                  disabled={redoStack.length === 0}
+                  onClick={handleRedo}
+                  title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
+                  aria-label="Redo"
+                >
+                  <Icon name="redo" />
+                </button>
                 <button
                   type="button"
                   className="btn btn-primary"
@@ -482,6 +564,8 @@ function App () {
                         try {
                           await discardStudioKeymap(sourceOther.studioConn)
                           setEditingKeymap(null)
+                          setUndoStack([])
+                          setRedoStack([])
                           setCommitStatus({ type: 'success', text: 'Discarded unsaved Studio changes on device.' })
                         } catch (err) {
                           setCommitStatus({ type: 'error', text: err.message || 'Failed to discard changes.' })
@@ -658,7 +742,7 @@ function App () {
           <RawCodeModal
             code={generatedDtsPreview}
             onApplyCode={(parsedKeymap, newRawDts) => {
-              setEditingKeymap(parsedKeymap)
+              applyKeymapEdit(parsedKeymap)
               setSourceOther(prev => ({ ...prev, rawDts: newRawDts }))
             }}
             onClose={() => setCodeModalOpen(false)}

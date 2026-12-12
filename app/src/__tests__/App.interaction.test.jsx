@@ -336,4 +336,38 @@ describe('App interactive UI flows', () => {
       expect(screen.queryByText('Bulk Convert Key Bindings')).not.toBeInTheDocument()
     })
   })
+
+  it('supports Undo and Redo buttons and Ctrl+Z / Ctrl+Y shortcuts across keymap edits', async () => {
+    render(<App />)
+    expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    const undoBtn = screen.getByRole('button', { name: 'Undo' })
+    const redoBtn = screen.getByRole('button', { name: 'Redo' })
+    expect(undoBtn).toBeDisabled()
+    expect(redoBtn).toBeDisabled()
+
+    // Add a new layer ("Layer 4")
+    fireEvent.click(screen.getByRole('button', { name: 'Add Layer' }))
+    expect(screen.getByText('Layer 4', { selector: 'h2' })).toBeInTheDocument()
+    expect(undoBtn).not.toBeDisabled()
+    expect(redoBtn).toBeDisabled()
+
+    // Click Undo -> removes Layer 4 and enables Redo
+    fireEvent.click(undoBtn)
+    expect(screen.queryByRole('button', { name: /4\s*Layer 4/i })).not.toBeInTheDocument()
+    expect(undoBtn).toBeDisabled()
+    expect(redoBtn).not.toBeDisabled()
+
+    // Click Redo -> restores Layer 4
+    fireEvent.click(redoBtn)
+    expect(screen.getByRole('button', { name: /4\s*Layer 4/i })).toBeInTheDocument()
+    expect(undoBtn).not.toBeDisabled()
+    expect(redoBtn).toBeDisabled()
+
+    // Keyboard shortcuts Ctrl+Z and Ctrl+Y
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(screen.queryByRole('button', { name: /4\s*Layer 4/i })).not.toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'y', ctrlKey: true })
+    expect(screen.getByRole('button', { name: /4\s*Layer 4/i })).toBeInTheDocument()
+  })
 })
