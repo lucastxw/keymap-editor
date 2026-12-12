@@ -1,29 +1,52 @@
-# <img alt="Keymap Editor Icon" height="24px" src="https://github.com/nickcoutsos/keymap-editor/assets/1165066/6675cc0d-d6cd-40a6-9d2a-fa4a86749a6e" /> Keymap Editor
+# <img alt="Keymap Editor Icon" height="24px" src="./app/public/editor-icon.png" /> ZMK Keymap Editor
 
-A browser-based WYSIWYG editor for [ZMK Firmware](https://zmk.dev) keymaps, modernized as a standalone static web application with multi-layer PDF/PNG export.
+A standalone, browser-based WYSIWYG editor for [ZMK Firmware](https://zmk.dev) keymaps — modernized with full devicetree editing (Layers, Conditional Layers, Combos, Macros, Custom Behaviors), Smart Keypress Search & Physical Key Capture, GitHub OAuth & Actions firmware build tracking, and multi-layer PDF/PNG/SVG export.
 
-**Try it live:** **[https://lucastxw.github.io/](https://lucastxw.github.io/)**
+- **Live Stable App (`main`):** **[https://lucastxw.github.io/](https://lucastxw.github.io/)**
+- **Experimental Preview (`experimental`):** **[https://lucastxw.github.io/experimental/](https://lucastxw.github.io/experimental/)** *(includes WebSerial/WebBLE ZMK Studio live connection, Pointing Input Processors, `*.conf`/`west.yml` editor, and community behavior templates)*
 
-> **Fork Notice**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./screenshots/editor-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="./screenshots/editor-light.png">
+  <img alt="ZMK Keymap Editor showing the Corne 42-key split layout, 5-tab navigation, and layer sidebar" src="./screenshots/editor-light.png">
+</picture>
+
+> **Fork & Maintenance Notice**
 >
-> This repository is an actively maintained fork of **[nickcoutsos/keymap-editor](https://github.com/nickcoutsos/keymap-editor)** by **Nick Coutsos**. Because source code updates to the upstream repository were discontinued, this fork updates the codebase for modern ZMK Firmware requirements, converts the frontend into a standalone static Vite + React app, and adds layer image & PDF export.
+> This project is an actively maintained fork of **[nickcoutsos/keymap-editor](https://github.com/nickcoutsos/keymap-editor)** by **Nick Coutsos**. When source code updates to the upstream repository were discontinued, this fork modernized the codebase for current ZMK Firmware releases, migrated the frontend to a standalone static Vite + React SPA, and added new workflow, export, and ZMK authoring features.
 
-## What's New in This Fork
+---
 
-- **Modern ZMK Firmware Support (2024–2026)**
-  - Replaced deprecated `&reset` with `&sys_reset`.
-  - Added `&soft_off`, `&studio_unlock` (ZMK Studio), `&kt` (Key Toggle), `&gresc` (Grave/Escape), and pointing/mouse behaviors `&mkp`, `&mmv`, `&msc` with `#include <dt-bindings/zmk/pointing.h>`.
-  - Updated `&bt` (`BT_CLR_ALL`, `BT_DISC`), `&out` (`OUT_NONE`, corrected `OUT_BLE`/`OUT_USB` descriptions), `&rgb_ug` (`RGB_ON`, `RGB_OFF`), and `keys.h` keycodes (`GLOBE`, `C_SUBTITLES`, `SYSTEM_POWER`, `SYSTEM_SLEEP`, `SYSTEM_WAKE_UP`).
-  - Client-side `.keymap` devicetree parser & generator supporting `#define` layer constants, nested modifier calls (e.g. `LA(LC(TAB))`), custom behaviors, `display-name` (with legacy `label` fallback), and surgical DTS updates that preserve surrounding `combos`, `behaviors`, `macros`, and `conditional_layers`.
-- **Standalone Static Web App (GitHub Pages Ready)**
-  - **Demo Presets:** Built-in Corne (42-key) and 36-key Split (3x5+3) keymaps.
-  - **My GitHub (Private & Public):** 1-click **Login with GitHub** (via Cloudflare Pages Functions OAuth) or Fine-Grained Personal Access Token (PAT) to browse your public/private repos, load `.keymap` files, and commit changes back.
-  - **Public GitHub Repo Loader:** Load any public `owner/repo` directly in the browser (e.g., `owner/zmk-config`).
-  - **Local Files & Paste:** Load `.keymap` / `keymap.json` and optional `info.json` / `<keyboard>.json` layout files, edit visually, and download or copy the updated `.keymap`.
-  - **Light / Dark / System Theme:** Automatic `prefers-color-scheme` support with manual toggle.
-- **Layer Image & Multi-Page PDF Export**
-  - Render each layer as a crisp image matching the web UI, complete with the **layer number badge**, **layer name**, and **keyboard layout** (including rotated keys).
-  - Export as **PDF** (1 layer/page Landscape or 2 layers/page Portrait), **PNG** (opaque or transparent background), **JPEG**, **WebP** (opaque or transparent), or vector **SVG** (opaque or transparent), in Light or Dark image themes, either as a combined sheet or individual files per layer.
+## Features
+
+### Visual 5-Tab ZMK Workspace
+- **Layers:**
+  - Interactive physical layout canvas with responsive keycap sizing and padding, drag-and-drop layer reordering (automatically remapping layer index references across `&mo`/`&lt`/`&to`/`&tog`/`&sl`, combos, and conditional layers), inline layer rename, duplicate layer, and **ZMK Studio Reserved Slots** (`status = "reserved"`).
+  - **Quick Assign:** Rapidly populate a layer by typing on your physical keyboard or clicking an on-screen `QWERTY`, `Dvorak`, `Colemak`, or `Colemak Mod-DH` palette.
+  - **Configurable Bulk Convert:** Replace any `<behavior> [params]` with another `<behavior> [params]` on the current layer or across all layers with live match counts and 1-click presets.
+  - **Rotary Encoders (`sensor-bindings`):** Automatically shown when your keymap or hardware defines sensors, or opt-in from the layer `...` menu.
+- **Conditional Layers:** Filter, create, edit, duplicate, and delete `zmk,conditional-layers` rules.
+- **Combos:** Interactive mini-keyboard to toggle `key-positions`, configure `timeout-ms`, `require-prior-idle-ms`, `slow-release`, active `layers`, and output bindings.
+- **Macros:** Visual step builder for control steps (`&macro_press`, `&macro_release`, `&macro_tap`, `&macro_pause_for_release`, parameterized `&macro_param_*`), key/behavior steps, **+ String Sequence** typing converter, and `wait-ms`/`tap-ms` settings.
+- **Behaviors & Reconfigurations:** Create/edit all 13 ZMK behavior drivers (`hold-tap` with clickable `hold-trigger-key-positions` mini-map, `mod-morph`, `tap-dance`, `sticky-key`, `caps-word`, `sensor-rotate`, directional `toggle-mode`, etc.) and override defaults on built-in behaviors (`&mt`, `&lt`, `&sk`, etc.).
+
+### Smart Keypress Search & Capture
+- **Smart Search:** Typing a single key (e.g., `e`, `5`, `;`, `[`, space) in the Key Binding Modal pins the exact ZMK keycode (`E`, `N5`, `SEMI`, `LBKT`, `SPACE`) at the top with a **Direct key** badge so pressing `Enter` selects it immediately.
+- **Capture Key Mode:** Arm **Capture Key** and press any physical key or modifier chord (`Ctrl+Shift+S`) to bind it directly.
+
+### Keymap Sources & GitHub Workflow
+- **Demo Presets:** Built-in Corne (42-key) and 36-key Split (3x5+3) keymaps.
+- **My GitHub (Private & Public):** 1-click **Login with GitHub** (via Cloudflare Pages Functions OAuth) or **Fine-Grained PAT** to browse repos/branches/multiple `.keymap` files, review line diffs & commit messages, and commit directly back to GitHub.
+- **GitHub Actions Build Status & Firmware Download:** Live build status badge (`passed` / `building` / `failed`), auto-polling after commits, direct Actions run links, and 1-click `.zip` firmware artifact download when signed in.
+- **GitHub Repo (Public URL):** Load any public `owner/zmk-config`, automatically saved into a clickable **Repository** dropdown with an **+ Add Repo** toggle.
+- **Local Folder (File System API), Local Files & Paste `.keymap`:** Read/save directly on disk in Chromium browsers, upload `.keymap`/layout JSON files, or paste raw DTS alongside built-in physical keyboard presets (`Corne`, `Totem`, `Lily58`, `Sofle`, `Kyria`, `Planck`, `Glove80`, etc.).
+- **Raw `.keymap` Code Editor & Deprecation Checks:** Inspect/edit generated devicetree directly and auto-fix legacy ZMK syntax (`&reset` → `&sys_reset`, `label` → `display-name`, missing `&bt` profile index).
+
+### Multi-Format Export & Themes
+- Export any or all layers as **PDF** (full-bleed Landscape or 2-up Portrait), **PNG** (opaque or transparent), **JPEG**, **WebP**, or vector **SVG** in **Light** or **Dark** themes.
+- Automatic `prefers-color-scheme` support with manual Light / Dark / System theme cycling and customizable keycap display settings (`Raw` vs `Symbols`, OS modifier glyphs, `HYPER`/`MEH` collapsing, behavior badges).
+
+---
 
 ## Local Development
 
@@ -31,16 +54,16 @@ A browser-based WYSIWYG editor for [ZMK Firmware](https://zmk.dev) keymaps, mode
 cd app
 npm install
 npm run dev      # Start Vite dev server
-npm test         # Run Vitest unit tests
+npm test         # Run Vitest unit & interaction tests
 npm run build    # Build static bundle to app/dist/
 ```
 
 From the repository root:
 
 ```bash
-npm test         # Run frontend unit tests
-npm run build    # Build static app
-npm run deploy:pages  # Build and deploy to lucastxw.github.io
+npm test              # Run frontend unit & interaction tests
+npm run build         # Build static app
+npm run deploy:pages  # Build and deploy main to https://lucastxw.github.io/
 ```
 
 ## Deploying on Cloudflare Pages (with 1-Click GitHub Login)
@@ -52,12 +75,15 @@ npm run deploy:pages  # Build and deploy to lucastxw.github.io
 2. *(Optional, for 1-click **Login with GitHub** on private repos)*:
    - Create a [GitHub OAuth App](https://github.com/settings/developers) with **Authorization callback URL** set to `https://app.example.com/api/github/authorize` (replace with your Cloudflare domain).
    - Add `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in Cloudflare Pages **Settings → Environment variables**.
-   - The included [`app/functions/api/github/authorize.js`](app/functions/api/github/authorize.js) and [`app/functions/api/github/status.js`](app/functions/api/github/status.js) Pages Functions handle OAuth automatically. On static-only hosts without these secrets, the **Fine-Grained Token (PAT)** option still works for private repos.
+   - [`app/functions/api/github/authorize.js`](app/functions/api/github/authorize.js) and [`app/functions/api/github/status.js`](app/functions/api/github/status.js) handle the OAuth flow serverlessly. On static-only hosts like GitHub Pages, the **Fine-Grained PAT** option still supports private repos and commits.
 
-## Credits & Attribution
+---
 
-- **Original Creator:** **[Nick Coutsos](https://github.com/nickcoutsos)** — creator of the original [nickcoutsos/keymap-editor](https://github.com/nickcoutsos/keymap-editor) project and [nickcoutsos.github.io/keymap-editor](https://nickcoutsos.github.io/keymap-editor/).
-- **ZMK Keycodes & Behaviors:** Sourced from [ZMK Firmware](https://zmk.dev) documentation.
+## Credits, Inspiration & Attribution
+
+- **Original Creator:** **[Nick Coutsos](https://github.com/nickcoutsos)** — creator of the original **[nickcoutsos/keymap-editor](https://github.com/nickcoutsos/keymap-editor)** project and [nickcoutsos.github.io/keymap-editor](https://nickcoutsos.github.io/keymap-editor/), whose WYSIWYG ZMK editor architecture, GitHub integration, and planned keymap diagram export vision directly inspired this fork.
+- **The ZMK Contributors:** **[ZMK Firmware](https://zmk.dev)** ([zmkfirmware/zmk](https://github.com/zmkfirmware/zmk)) and **[ZMK Studio](https://github.com/zmkfirmware/zmk-studio)** ([`@zmkfirmware/zmk-studio-ts-client`](https://github.com/zmkfirmware/zmk-studio-ts-client)) — for the ZMK devicetree specification, keycode/behavior definitions, and Studio RPC protocol.
+- **Open-Source Libraries:** React, Vite, Vitest, jsPDF, fuzzysort, and Font Awesome.
 
 ## License
 
