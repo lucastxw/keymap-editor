@@ -1,9 +1,11 @@
 import cloneDeep from 'lodash/cloneDeep'
 import PropTypes from 'prop-types'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
 
 import Icon from '../Common/Icon'
 import Modal from '../Common/Modal'
+import { SearchContext, SettingsContext } from '../providers'
+import { formatBindingDisplay } from '../export/layerRenderer'
 import MiniKeyboardMap from './KeyEditor/MiniKeyboardMap'
 import { keyboardEventToZmkKeycode } from './KeyEditor/keyboardCapture'
 import { wrapWithModifiers } from './KeyEditor/modifierUtils'
@@ -43,6 +45,8 @@ const PALETTES = {
 const BEHAVIORS = ['&kp', '&kt', '&sk']
 
 export default function QuickAssignModal ({ layout, layerName, bindings, onApply, onClose }) {
+  const { sources } = useContext(SearchContext) || {}
+  const settings = useContext(SettingsContext)
   const [draftLayer, setDraftLayer] = useState(() =>
     layout.map((_, idx) => cloneDeep(bindings?.[idx] || { value: '&none', params: [] }))
   )
@@ -50,6 +54,29 @@ export default function QuickAssignModal ({ layout, layerName, bindings, onApply
   const [behavior, setBehavior] = useState('&kp')
   const [palette, setPalette] = useState('qwerty')
   const [captureEnabled, setCaptureEnabled] = useState(true)
+
+  const keyLabels = useMemo(() => {
+    return draftLayer.map(binding => {
+      if (sources) {
+        const display = formatBindingDisplay(binding, sources, settings)
+        return display.primaryLines.join(' ')
+      }
+      if (binding?.value === '&trans') return '▽'
+      if (binding?.value === '&none') return '—'
+      return binding?.params?.[0]?.value || binding?.value?.replace(/^&/, '') || ''
+    })
+  }, [draftLayer, sources, settings])
+
+  const modifiedIndices = useMemo(() => {
+    const changed = []
+    for (let i = 0; i < draftLayer.length; i++) {
+      const orig = bindings?.[i] || { value: '&none', params: [] }
+      if (encodeKeyBinding(draftLayer[i]) !== encodeKeyBinding(orig)) {
+        changed.push(i)
+      }
+    }
+    return changed
+  }, [draftLayer, bindings])
 
   const assignCodeAtCursor = useCallback((zmkCode, mods = []) => {
     setDraftLayer(prev => {
@@ -99,9 +126,11 @@ export default function QuickAssignModal ({ layout, layerName, bindings, onApply
           <MiniKeyboardMap
             layout={layout}
             activeKeyIndex={cursor}
+            modifiedIndices={modifiedIndices}
+            keyLabels={keyLabels}
             interactive
             onToggleKey={idx => setCursor(idx)}
-            height={130}
+            height={150}
           />
         </div>
 

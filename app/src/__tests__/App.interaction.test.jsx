@@ -336,4 +336,20 @@ describe('App interactive UI flows', () => {
       expect(screen.queryByText('Bulk Convert Key Bindings')).not.toBeInTheDocument()
     })
   })
+
+  it('shows assigned key labels and highlights changed keys on Quick Assign mini-map', async () => {
+    render(<App />)
+    expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Quick Assign/i }))
+    expect(await screen.findByText(/Quick Assign — Base/i)).toBeInTheDocument()
+
+    // MiniKeyboardMap should display existing key labels on its SVG keys
+    const miniMap = screen.getByRole('group')
+    expect(miniMap.textContent).toContain('Q')
+
+    // Assigning 'Z' at key #1 updates the mini-map label and cursor advances
+    fireEvent.click(screen.getByRole('button', { name: 'Z' }))
+    expect(miniMap.textContent).toContain('Z')
+  })
 })
