@@ -17,6 +17,12 @@ import {
   openLocalConfigFolder
 } from '../zmk/localFs'
 import {
+  connectZmkStudio,
+  fetchStudioSnapshot,
+  isWebBluetoothSupported,
+  isWebSerialSupported
+} from '../zmk/studioClient'
+import {
   beginOAuthLogin,
   checkOAuthAvailable,
   extractOAuthTokenFromHash,
@@ -39,6 +45,7 @@ const sourceChoices = compact([
   { id: 'github-public', name: 'GitHub Repo (Public URL)' },
   { id: 'file', name: 'Local Files (.keymap / .json)' },
   isFileSystemAccessSupported() ? { id: 'filesystem', name: 'Local Folder (File System)' } : null,
+  (isWebSerialSupported() || isWebBluetoothSupported()) ? { id: 'zmk-studio', name: 'Live Keyboard (ZMK Studio)' } : null,
   { id: 'clipboard', name: 'Paste .keymap' },
   config.enableLocal ? { id: 'local', name: 'Local Server' } : null,
   config.enableGitHub && config.apiBaseUrl ? { id: 'github', name: 'GitHub App' } : null
@@ -121,6 +128,13 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
   const [fsState, setFsState] = useState(null)
   const [fsSelectedPath, setFsSelectedPath] = useState('')
   const [fsError, setFsError] = useState(null)
+
+  // ZMK Studio Live connection state
+  const [studioConn, setStudioConn] = useState(null)
+  const [studioDeviceName, setStudioDeviceName] = useState('')
+  const [studioUnlocked, setStudioUnlocked] = useState(false)
+  const [studioConnecting, setStudioConnecting] = useState(false)
+  const [studioError, setStudioError] = useState(null)
 
   const emitSelection = useCallback((src, payload) => {
     const { layout, keymap, ...rest } = payload
@@ -452,6 +466,47 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
     }
   }, [emitSelection])
 
+  const handleConnectStudio = useCallback(async (transportType) => {
+    setStudioConnecting(true)
+    setStudioError(null)
+    try {
+      const { conn } = await connectZmkStudio(transportType)
+      const snapshot = await fetchStudioSnapshot(conn)
+      setStudioConn(conn)
+      setStudioDeviceName(snapshot.keyboardName)
+      setStudioUnlocked(snapshot.isUnlocked)
+      emitSelection('zmk-studio', {
+        ...snapshot,
+        studioConn: conn
+      })
+    } catch (err) {
+      if (err.name !== 'NotFoundError') {
+        setStudioError(err.message || 'Failed to connect via ZMK Studio.')
+      }
+    } finally {
+      setStudioConnecting(false)
+    }
+  }, [emitSelection])
+
+  const handleReloadStudio = useCallback(async () => {
+    if (!studioConn) return
+    setStudioConnecting(true)
+    setStudioError(null)
+    try {
+      const snapshot = await fetchStudioSnapshot(studioConn)
+      setStudioDeviceName(snapshot.keyboardName)
+      setStudioUnlocked(snapshot.isUnlocked)
+      emitSelection('zmk-studio', {
+        ...snapshot,
+        studioConn
+      })
+    } catch (err) {
+      setStudioError(err.message || 'Failed to refresh from ZMK Studio device.')
+    } finally {
+      setStudioConnecting(false)
+    }
+  }, [studioConn, emitSelection])
+
   return (
     <div className="source-panel">
       <Selector
@@ -728,6 +783,66 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
           )}
           {fsError && (
             <span style={{ color: '#d9534f', fontSize: '0.82rem' }}>{fsError}</span>
+          )}
+        </>
+      )}
+
+      {source === 'zmk-studio' && (
+        <>
+          {!studioConn ? (
+            <>
+              {isWebSerialSupported() && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={studioConnecting}
+                  onClick={() => handleConnectStudio('serial')}
+                >
+                  <Icon name="plug" />
+                  <span>{studioConnecting ? 'Connecting…' : 'Connect USB (Serial)'}</span>
+                </button>
+              )}
+              {isWebBluetoothSupported() && (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={studioConnecting}
+                  onClick={() => handleConnectStudio('ble')}
+                >
+                  <Icon collection="brands" name="bluetooth-b" />
+                  <span>Connect BLE</span>
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                {studioDeviceName} ({studioUnlocked ? 'Unlocked' : 'Locked — tap &studio_unlock'})
+              </span>
+              <button
+                type="button"
+                className="btn"
+                disabled={studioConnecting}
+                onClick={handleReloadStudio}
+                title="Reload live keymap from keyboard"
+              >
+                <Icon name="sync-alt" />
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setStudioConn(null)
+                  setStudioDeviceName('')
+                  setStudioUnlocked(false)
+                }}
+              >
+                Disconnect
+              </button>
+            </>
+          )}
+          {studioError && (
+            <span style={{ color: '#d9534f', fontSize: '0.82rem' }}>{studioError}</span>
           )}
         </>
       )}

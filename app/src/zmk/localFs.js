@@ -4,6 +4,11 @@ import {
   parseKeymapJson,
   parseLayoutJsonAll
 } from './parser'
+import {
+  parseKeymapSensorsDts,
+  parseMatrixTransformDts,
+  parsePhysicalLayoutDts
+} from './dtsLayoutParser'
 
 export function isFileSystemAccessSupported () {
   return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function'
@@ -59,6 +64,25 @@ export async function loadKeymapFromLocalFiles (allFiles, targetFile) {
     allFiles.find(f => f.name === 'info.json') ||
     allFiles.find(f => f.name.endsWith('.json') && f.name !== 'keymap.json')
 
+  const confEntry =
+    allFiles.find(f => f.name === `${baseName}.conf`) ||
+    allFiles.find(f => f.name.endsWith('.conf'))
+  const westEntry = allFiles.find(f => f.name === 'west.yml')
+  const overlayEntry =
+    allFiles.find(f => f.name === `${baseName}.overlay` || f.name === `${baseName}.dtsi`) ||
+    allFiles.find(f => f.name.endsWith('.overlay') || f.name.endsWith('.dtsi'))
+
+  const confText = confEntry ? await (await confEntry.handle.getFile()).text() : ''
+  const westText = westEntry ? await (await westEntry.handle.getFile()).text() : ''
+  const overlayText = overlayEntry ? await (await overlayEntry.handle.getFile()).text() : ''
+
+  if (overlayText) {
+    const sensorNames = parseKeymapSensorsDts(overlayText)
+    if (sensorNames.length > 0) {
+      keymap = { ...keymap, sensor_names: sensorNames }
+    }
+  }
+
   let layout
   let layouts = {}
   let layoutNames = []
@@ -78,8 +102,15 @@ export async function loadKeymapFromLocalFiles (allFiles, targetFile) {
       layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
     }
   } else {
-    layoutWarning = `No info.json or ${baseName}.json found; using auto-generated grid layout.`
-    layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
+    const dtsLayout =
+      (overlayText && (parsePhysicalLayoutDts(overlayText) || parseMatrixTransformDts(overlayText))) ||
+      (rawDts && (parsePhysicalLayoutDts(rawDts) || parseMatrixTransformDts(rawDts)))
+    if (dtsLayout) {
+      layout = dtsLayout
+    } else {
+      layoutWarning = `No info.json or ${baseName}.json found; using auto-generated grid layout.`
+      layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
+    }
   }
 
   return {
@@ -92,6 +123,8 @@ export async function loadKeymapFromLocalFiles (allFiles, targetFile) {
     activeLayoutName,
     keymap,
     rawDts,
+    confFile: confEntry ? { name: confEntry.name, path: confEntry.path, text: confText, handle: confEntry.handle } : null,
+    westFile: westEntry ? { name: westEntry.name, path: westEntry.path, text: westText, handle: westEntry.handle } : null,
     layoutWarning
   }
 }

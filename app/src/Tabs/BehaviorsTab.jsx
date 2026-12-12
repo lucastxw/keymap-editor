@@ -21,7 +21,46 @@ const BEHAVIOR_TYPES = [
   { compatible: 'zmk,behavior-key-repeat', label: 'Key Repeat (zmk,behavior-key-repeat)', defaultCells: 0 },
   { compatible: 'zmk,behavior-soft-off', label: 'Soft Off (zmk,behavior-soft-off)', defaultCells: 0 },
   { compatible: 'zmk,behavior-mouse-key-press', label: 'Mouse Key Press (zmk,behavior-mouse-key-press)', defaultCells: 1 },
-  { compatible: 'zmk,behavior-input-two-axis', label: 'Input Two Axis (zmk,behavior-input-two-axis)', defaultCells: 2 }
+  { compatible: 'zmk,behavior-input-two-axis', label: 'Input Two Axis (zmk,behavior-input-two-axis)', defaultCells: 2 },
+  { compatible: 'zmk,behavior-tri-state', label: 'Tri-State / Swapper (community module)', defaultCells: 0 },
+  { compatible: 'zmk,behavior-leader-key', label: 'Leader Key (community module)', defaultCells: 0 },
+  { compatible: 'zmk,behavior-adaptive-key', label: 'Adaptive Key (community module)', defaultCells: 0 }
+]
+
+const COMMUNITY_TEMPLATES = [
+  {
+    name: 'Swapper (Tri-State Alt+Tab)',
+    bind: '&swapper',
+    node: 'swapper',
+    compatible: 'zmk,behavior-tri-state',
+    bindingCells: 0,
+    moduleHint: 'zmk-tri-state (urob/zmk-tri-state)',
+    props: {
+      bindings: [
+        { value: '&kt', params: [{ value: 'LALT', params: [] }] },
+        { value: '&kp', params: [{ value: 'TAB', params: [] }] },
+        { value: '&kt', params: [{ value: 'LALT', params: [] }] }
+      ]
+    }
+  },
+  {
+    name: 'Leader Key',
+    bind: '&leader',
+    node: 'leader',
+    compatible: 'zmk,behavior-leader-key',
+    bindingCells: 0,
+    moduleHint: 'zmk-leader-key (urob/zmk-leader-key)',
+    props: { bindings: [] }
+  },
+  {
+    name: 'Adaptive Key',
+    bind: '&ak',
+    node: 'adaptive_key',
+    compatible: 'zmk,behavior-adaptive-key',
+    bindingCells: 0,
+    moduleHint: 'zmk-adaptive-key (urob/zmk-adaptive-key)',
+    props: { bindings: [{ value: '&kp', params: [] }] }
+  }
 ]
 
 const CORE_RECONFIG_BINDS = [
@@ -191,6 +230,52 @@ export default function BehaviorsTab ({ layout, keymap, onUpdate }) {
           </table>
         </div>
       )}
+
+      {/* Community Module Templates */}
+      <div className={styles['tab-header']} style={{ marginTop: '12px' }}>
+        <div className={styles['tab-title-wrap']}>
+          <h2 className={styles['tab-title']}>Community ZMK Module Templates</h2>
+          <p className={styles['tab-subtitle']}>
+            1-click templates for popular third-party ZMK modules (requires adding the module in <code>config/west.yml</code>).
+          </p>
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+        {COMMUNITY_TEMPLATES.map(tpl => (
+          <div key={tpl.compatible} className={styles.card} style={{ flex: '1 1 240px' }}>
+            <div className={styles['card-header']}>
+              <strong style={{ fontSize: '0.9rem' }}>{tpl.name}</strong>
+              <button
+                type="button"
+                className="btn"
+                style={{ fontSize: '0.76rem', padding: '4px 10px' }}
+                onClick={() => {
+                  const uniqueBind = behaviors.some(b => b.bind === tpl.bind)
+                    ? `${tpl.bind}_${behaviors.length + 1}`
+                    : tpl.bind
+                  saveBehaviors([
+                    ...behaviors,
+                    {
+                      id: `beh-${Date.now()}`,
+                      bind: uniqueBind,
+                      node: uniqueBind.slice(1),
+                      label: tpl.name,
+                      compatible: tpl.compatible,
+                      bindingCells: tpl.bindingCells,
+                      props: cloneDeep(tpl.props)
+                    }
+                  ])
+                }}
+              >
+                <Icon name="plus" /> Add {tpl.bind}
+              </button>
+            </div>
+            <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+              Requires West module: <code>{tpl.moduleHint}</code>
+            </span>
+          </div>
+        ))}
+      </div>
 
       {/* Reconfigurations Section */}
       <div className={styles['tab-header']} style={{ marginTop: '12px' }}>

@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@fortawesome/fontawesome-free": "^6.1.1",
+    "@zmkfirmware/zmk-studio-ts-client": "^0.0.18",
     "axios": "^1.7.9",
     "eventemitter3": "^4.0.7",
     "fuzzysort": "^1.2.1",

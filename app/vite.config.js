@@ -6,6 +6,11 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
-    globals: true
+    globals: true,
+    server: {
+      deps: {
+        inline: ['@zmkfirmware/zmk-studio-ts-client']
+      }
+    }
   }
 })

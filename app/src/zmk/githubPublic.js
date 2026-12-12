@@ -5,6 +5,11 @@ import {
   parseKeymapJson,
   parseLayoutJsonAll
 } from './parser'
+import {
+  parseKeymapSensorsDts,
+  parseMatrixTransformDts,
+  parsePhysicalLayoutDts
+} from './dtsLayoutParser'
 
 const GITHUB_API = 'https://api.github.com'
 
@@ -106,6 +111,27 @@ export async function fetchPublicRepoKeymap (repoInput, branch, token, preferred
     keymap = parseKeymapJson(JSON.parse(keymapText))
   }
 
+  const confFile =
+    configFiles.find(f => f.type === 'file' && f.name === `${baseName}.conf`) ||
+    configFiles.find(f => f.type === 'file' && f.name.endsWith('.conf'))
+  const westFile = configFiles.find(f => f.type === 'file' && f.name === 'west.yml')
+  const overlayFile =
+    configFiles.find(f => f.type === 'file' && (f.name === `${baseName}.overlay` || f.name === `${baseName}.dtsi`)) ||
+    configFiles.find(f => f.type === 'file' && (f.name.endsWith('.overlay') || f.name.endsWith('.dtsi')))
+
+  const [confText, westText, overlayText] = await Promise.all([
+    confFile ? fetchGitHubFileText(confFile, token).catch(() => '') : Promise.resolve(''),
+    westFile ? fetchGitHubFileText(westFile, token).catch(() => '') : Promise.resolve(''),
+    overlayFile ? fetchGitHubFileText(overlayFile, token).catch(() => '') : Promise.resolve('')
+  ])
+
+  if (overlayText) {
+    const sensorNames = parseKeymapSensorsDts(overlayText)
+    if (sensorNames.length > 0) {
+      keymap = { ...keymap, sensor_names: sensorNames }
+    }
+  }
+
   let layout
   let layouts = {}
   let layoutNames = []
@@ -124,8 +150,15 @@ export async function fetchPublicRepoKeymap (repoInput, branch, token, preferred
       layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
     }
   } else {
-    layoutWarning = `No info.json or ${baseName}.json found in config/; using auto-generated grid layout.`
-    layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
+    const dtsLayout =
+      (overlayText && (parsePhysicalLayoutDts(overlayText) || parseMatrixTransformDts(overlayText))) ||
+      (rawDts && (parsePhysicalLayoutDts(rawDts) || parseMatrixTransformDts(rawDts)))
+    if (dtsLayout) {
+      layout = dtsLayout
+    } else {
+      layoutWarning = `No info.json or ${baseName}.json found in config/; using auto-generated grid layout.`
+      layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
+    }
   }
 
   return {
@@ -141,6 +174,8 @@ export async function fetchPublicRepoKeymap (repoInput, branch, token, preferred
     activeLayoutName,
     keymap,
     rawDts,
+    confFile: confFile ? { name: confFile.name, path: confFile.path, text: confText } : null,
+    westFile: westFile ? { name: westFile.name, path: westFile.path, text: westText } : null,
     layoutWarning
   }
 }

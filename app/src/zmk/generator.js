@@ -312,9 +312,20 @@ function renderBehaviorsBlock (behaviors = [], macros = []) {
   ].join('\n')
 }
 
-function renderReconfigurationsBlock (reconfigurations = []) {
-  if (!reconfigurations.length) return ''
-  return reconfigurations.map(rec => {
+function renderInputListenersBlock (inputListeners = []) {
+  if (!inputListeners.length) return ''
+  return inputListeners.map(item => {
+    const procs = (item.processors || []).map(encodeKeyBinding).join(' ')
+    return [
+      `${item.listener} {`,
+      `    input-processors = <${procs}>;`,
+      '};'
+    ].join('\n')
+  }).join('\n\n')
+}
+
+function renderReconfigurationsBlock (reconfigurations = [], inputListeners = []) {
+  const reconfBlocks = reconfigurations.map(rec => {
     const p = rec.props || {}
     const lines = [`${rec.bind} {`]
     if (p.tappingTermMs !== null && p.tappingTermMs !== undefined && p.tappingTermMs !== '') {
@@ -341,7 +352,9 @@ function renderReconfigurationsBlock (reconfigurations = []) {
     }
     lines.push('};')
     return lines.join('\n')
-  }).join('\n\n')
+  })
+  const listenerBlock = renderInputListenersBlock(inputListeners)
+  return [...reconfBlocks, ...(listenerBlock ? [listenerBlock] : [])].join('\n\n')
 }
 
 function replaceOrInsertRootChild (dts, predicate, renderedBlock) {
@@ -365,7 +378,7 @@ function replaceOrInsertRootChild (dts, predicate, renderedBlock) {
   return `${dts}\n${renderedBlock}\n`
 }
 
-function replaceReconfigurations (dts, reconfigurations = []) {
+function replaceReconfigurations (dts, reconfigurations = [], inputListeners = []) {
   let updated = dts
   const refRegex = /(?:^|\n)\s*(&[A-Za-z0-9_-]+)\s*\{/g
   const ranges = []
@@ -383,7 +396,7 @@ function replaceReconfigurations (dts, reconfigurations = []) {
   for (let i = ranges.length - 1; i >= 0; i--) {
     updated = updated.slice(0, ranges[i].start) + updated.slice(ranges[i].end)
   }
-  const rendered = renderReconfigurationsBlock(reconfigurations)
+  const rendered = renderReconfigurationsBlock(reconfigurations, inputListeners)
   if (!rendered) return updated.trimEnd() + '\n'
   return `${updated.trimEnd()}\n\n${rendered}\n`
 }
@@ -447,8 +460,8 @@ export function generateKeymapDts (layout, keymap, originalDts = null, options =
       )
     }
 
-    if (dirty.reconfigurations) {
-      updated = replaceReconfigurations(updated, keymap.reconfigurations || [])
+    if (dirty.reconfigurations || dirty.inputListeners) {
+      updated = replaceReconfigurations(updated, keymap.reconfigurations || [], keymap.inputListeners || [])
     }
 
     const block = findKeymapBlock(updated)
@@ -464,7 +477,7 @@ export function generateKeymapDts (layout, keymap, originalDts = null, options =
     renderConditionalLayersBlock(keymap.conditionalLayers || [])
   ].filter(Boolean)
 
-  const reconfigBlock = renderReconfigurationsBlock(keymap.reconfigurations || [])
+  const reconfigBlock = renderReconfigurationsBlock(keymap.reconfigurations || [], keymap.inputListeners || [])
 
   return [
     '/*',

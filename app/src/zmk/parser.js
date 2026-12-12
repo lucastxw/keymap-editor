@@ -441,6 +441,7 @@ function parseBehaviorsAndMacros (cleanDts, defines = {}) {
 
 function parseReconfigurations (cleanDts, defines = {}) {
   const reconfigurations = []
+  const inputListeners = []
   const refRegex = /(?:^|[\s;}])(&[A-Za-z0-9_-]+)\s*\{/g
   let match
 
@@ -451,6 +452,17 @@ function parseReconfigurations (cleanDts, defines = {}) {
     if (closeBrace === -1) continue
 
     const body = cleanDts.slice(openBrace + 1, closeBrace)
+    const inputProcMatch = body.match(/input-processors\s*=\s*<([\s\S]*?)>\s*;/)
+    if (inputProcMatch) {
+      const processors = tokenizeBindingsBlock(inputProcMatch[1]).map(p => parseKeyBinding(p, defines))
+      inputListeners.push({
+        id: `listener-${inputListeners.length}-${bind.slice(1)}`,
+        listener: bind,
+        processors
+      })
+      continue
+    }
+
     const props = {}
     const tappingTerm = parseSingleNumberProp(body, 'tapping-term-ms', defines)
     if (tappingTerm !== null) props.tappingTermMs = tappingTerm
@@ -478,7 +490,7 @@ function parseReconfigurations (cleanDts, defines = {}) {
     })
   }
 
-  return reconfigurations
+  return { reconfigurations, inputListeners }
 }
 
 export function buildCustomBehaviorsMap (behaviors = [], macros = []) {
@@ -566,7 +578,7 @@ export function parseKeymapDts (dtsText) {
   const combos = parseCombos(cleanDts, defines)
   const conditionalLayers = parseConditionalLayers(cleanDts, defines)
   const { macros, behaviors } = parseBehaviorsAndMacros(cleanDts, defines)
-  const reconfigurations = parseReconfigurations(cleanDts, defines)
+  const { reconfigurations, inputListeners } = parseReconfigurations(cleanDts, defines)
   const customBehaviors = buildCustomBehaviorsMap(behaviors, macros)
   const body = keymapBlock.body
 
@@ -633,6 +645,7 @@ export function parseKeymapDts (dtsText) {
       macros,
       behaviors,
       reconfigurations,
+      inputListeners,
       customBehaviors,
       dirtySections: {}
     },

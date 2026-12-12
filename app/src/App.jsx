@@ -26,10 +26,17 @@ import ConditionalLayersTab from './Tabs/ConditionalLayersTab'
 import CombosTab from './Tabs/CombosTab'
 import MacrosTab from './Tabs/MacrosTab'
 import BehaviorsTab from './Tabs/BehaviorsTab'
+import PointingTab from './Tabs/PointingTab'
+import ConfigTab from './Tabs/ConfigTab'
 import { generateKeymapDts, generateKeymapJson } from './zmk/generator'
 import { commitKeymapToRepo } from './zmk/githubAuth'
 import { writeKeymapToLocalHandle } from './zmk/localFs'
-import { detectDeprecations } from './zmk/parser'
+import { detectDeprecations, encodeKeyBinding } from './zmk/parser'
+import {
+  discardStudioKeymap,
+  saveStudioKeymap,
+  setStudioLayerBinding
+} from './zmk/studioClient'
 
 const THEME_STORAGE_KEY = 'keymap_editor_theme'
 
@@ -52,6 +59,8 @@ function App () {
   const [codeModalOpen, setCodeModalOpen] = useState(false)
   const [deprecationsModalOpen, setDeprecationsModalOpen] = useState(false)
   const [commitModalOpen, setCommitModalOpen] = useState(false)
+  const [confText, setConfText] = useState('')
+  const [confDirty, setConfDirty] = useState(false)
   const [settings, setSettings] = useState(() => loadSettings())
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || 'system')
 
@@ -98,6 +107,17 @@ function App () {
           message: commitMessage,
           token: sourceOther.githubToken
         })
+        if (confDirty && sourceOther?.confFile?.path) {
+          await commitKeymapToRepo({
+            repo: sourceOther.repo,
+            branch: sourceOther.branch,
+            filePath: sourceOther.confFile.path,
+            content: confText,
+            message: `${commitMessage} (.conf)`,
+            token: sourceOther.githubToken
+          })
+          setConfDirty(false)
+        }
         setKeymap(editingKeymap)
         setEditingKeymap(null)
         setCommitModalOpen(false)
@@ -165,6 +185,8 @@ function App () {
     setLayout(nextLayout)
     setKeymap(nextKeymap)
     setEditingKeymap(null)
+    setConfText(other?.confFile?.text || '')
+    setConfDirty(false)
     setCommitStatus(null)
     setActiveLayer(0)
   }, [])
@@ -181,9 +203,41 @@ function App () {
     setDefinitions({ keycodes, behaviours })
   }, [])
 
-  const handleUpdateKeymap = useCallback(updated => {
+  const handleUpdateKeymap = useCallback(async updated => {
+    const prev = editingKeymap || keymap
     setEditingKeymap(updated)
-  }, [])
+
+    if (source === 'zmk-studio' && sourceOther?.studioConn && prev?.layers && updated?.layers) {
+      const layerIds = sourceOther.studioMeta?.layerIds || []
+      const codeMap = sourceOther.studioMeta?.codeToBehaviorId || {}
+      for (let lIdx = 0; lIdx < updated.layers.length; lIdx++) {
+        const layerId = layerIds[lIdx]
+        if (layerId === undefined) continue
+        const oldLayer = prev.layers[lIdx] || []
+        const newLayer = updated.layers[lIdx] || []
+        for (let kIdx = 0; kIdx < newLayer.length; kIdx++) {
+          if (encodeKeyBinding(oldLayer[kIdx]) !== encodeKeyBinding(newLayer[kIdx])) {
+            try {
+              await setStudioLayerBinding(sourceOther.studioConn, layerId, kIdx, newLayer[kIdx], codeMap)
+              setCommitStatus({ type: 'success', text: `Live updated key #${kIdx + 1} on ZMK Studio device.` })
+            } catch (err) {
+              setCommitStatus({ type: 'error', text: err.message || 'Failed to push binding to ZMK Studio device.' })
+            }
+          }
+        }
+      }
+    }
+  }, [editingKeymap, keymap, source, sourceOther])
+
+  const handleDownloadConf = useCallback(() => {
+    const blob = new Blob([confText || ''], { type: 'text/plain;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = sourceOther?.confFile?.name || 'keymap.conf'
+    link.click()
+    URL.revokeObjectURL(url)
+  }, [confText, sourceOther])
 
   const handleDownloadKeymap = useCallback(() => {
     if (!layout || !activeKeymap) return
@@ -291,6 +345,22 @@ function App () {
             <div className="app-brand">
               <img src="./editor-icon.png" alt="Keymap Editor" />
               <h1>ZMK Keymap Editor</h1>
+              <a
+                href="https://lucastxw.github.io/"
+                style={{
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  padding: '2px 7px',
+                  borderRadius: '999px',
+                  backgroundColor: 'rgba(210, 153, 34, 0.16)',
+                  color: '#d29922',
+                  border: '1px solid rgba(210, 153, 34, 0.45)',
+                  textDecoration: 'none'
+                }}
+                title="Experimental branch — click to open stable version"
+              >
+                Experimental
+              </a>
             </div>
             <span className="header-divider" aria-hidden="true" />
             <KeyboardPicker
@@ -381,12 +451,53 @@ function App () {
                     Save Local
                   </button>
                 )}
+                {source === 'zmk-studio' && sourceOther?.studioConn && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={saving}
+                      onClick={async () => {
+                        setSaving(true)
+                        try {
+                          await saveStudioKeymap(sourceOther.studioConn)
+                          setKeymap(activeKeymap)
+                          setEditingKeymap(null)
+                          setCommitStatus({ type: 'success', text: 'Saved keymap to keyboard flash memory.' })
+                        } catch (err) {
+                          setCommitStatus({ type: 'error', text: err.message || 'Failed to save to flash.' })
+                        } finally {
+                          setSaving(false)
+                        }
+                      }}
+                    >
+                      <Icon name="save" />
+                      <span>Save to Flash</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={saving}
+                      onClick={async () => {
+                        try {
+                          await discardStudioKeymap(sourceOther.studioConn)
+                          setEditingKeymap(null)
+                          setCommitStatus({ type: 'success', text: 'Discarded unsaved Studio changes on device.' })
+                        } catch (err) {
+                          setCommitStatus({ type: 'error', text: err.message || 'Failed to discard changes.' })
+                        }
+                      }}
+                    >
+                      Discard
+                    </button>
+                  </>
+                )}
                 {(source === 'github' || source === 'github-auth') && (
                   <button
                     type="button"
                     className="btn btn-primary"
                     title="Review diff and commit keymap changes to GitHub repository"
-                    disabled={!editingKeymap || saving}
+                    disabled={(!editingKeymap && !confDirty) || saving}
                     onClick={() => {
                       if (source === 'github-auth') setCommitModalOpen(true)
                       else handleCommitChanges()
@@ -438,7 +549,9 @@ function App () {
               { id: 'conditional-layers', label: 'Conditional Layers', count: activeKeymap.conditionalLayers?.length || 0 },
               { id: 'combos', label: 'Combos', count: activeKeymap.combos?.length || 0 },
               { id: 'macros', label: 'Macros', count: activeKeymap.macros?.length || 0 },
-              { id: 'behaviors', label: 'Behaviors', count: (activeKeymap.behaviors?.length || 0) + (activeKeymap.reconfigurations?.length || 0) }
+              { id: 'behaviors', label: 'Behaviors', count: (activeKeymap.behaviors?.length || 0) + (activeKeymap.reconfigurations?.length || 0) },
+              { id: 'pointing', label: 'Pointing', count: activeKeymap.inputListeners?.length || 0 },
+              { id: 'config', label: 'Config', count: confText ? 1 : 0 }
             ].map(tab => (
               <button
                 key={tab.id}
@@ -494,6 +607,22 @@ function App () {
             )}
             {layout && activeKeymap && activeTab === 'behaviors' && (
               <BehaviorsTab layout={layout} keymap={activeKeymap} onUpdate={handleUpdateKeymap} />
+            )}
+            {layout && activeKeymap && activeTab === 'pointing' && (
+              <PointingTab keymap={activeKeymap} onUpdate={handleUpdateKeymap} />
+            )}
+            {layout && activeKeymap && activeTab === 'config' && (
+              <ConfigTab
+                layout={layout}
+                keymap={activeKeymap}
+                confText={confText}
+                onUpdateConf={nextConf => {
+                  setConfText(nextConf)
+                  setConfDirty(true)
+                }}
+                westText={sourceOther?.westFile?.text || ''}
+                onDownloadConf={handleDownloadConf}
+              />
             )}
           </DefinitionsContext.Provider>
         </main>
