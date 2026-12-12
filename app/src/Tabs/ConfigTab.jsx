@@ -17,6 +17,11 @@ export default function ConfigTab ({
   layout,
   keymap,
   confText,
+  allConfFiles = [],
+  buildYamlText = '',
+  kconfigDefconfigText = '',
+  overlayText = '',
+  rawDts = '',
   onUpdateConf,
   westText,
   onDownloadConf
@@ -26,7 +31,15 @@ export default function ConfigTab ({
 
   const kconfigValues = useMemo(() => parseKconfig(confText), [confText])
   const westProjects = useMemo(() => parseWestYml(westText), [westText])
-  const readiness = useMemo(() => checkStudioReadiness(keymap, confText), [keymap, confText])
+  const readiness = useMemo(() => checkStudioReadiness({
+    keymap,
+    confText,
+    allConfFiles,
+    buildYamlText,
+    kconfigDefconfigText,
+    overlayText,
+    rawDts
+  }), [keymap, confText, allConfFiles, buildYamlText, kconfigDefconfigText, overlayText, rawDts])
   const wakeupSnippet = useMemo(() => generateWakeupOverlaySnippet(wakeupKeys), [wakeupKeys])
 
   const handleToggleKconfig = (key, checked) => {
@@ -68,20 +81,29 @@ export default function ConfigTab ({
         </div>
         <div className={styles['meta-row']}>
           <span className={styles.pill}>
-            {readiness.hasUnlockKey ? '✓ &studio_unlock present' : '⚠ Missing &studio_unlock key'}
-          </span>
-          <span className={styles.pill}>
             Studio reserved slots: {readiness.reservedCount}
           </span>
-          <span className={styles.pill}>
-            {readiness.hasConfigFlag ? '✓ CONFIG_ZMK_STUDIO=y' : 'CONFIG_ZMK_STUDIO not set in .conf'}
-          </span>
+          {(readiness.checks || []).map(chk => (
+            <span
+              key={chk.id}
+              className={styles.pill}
+              title={chk.detail}
+              style={{
+                border: '1px solid var(--border-subtle)',
+                color: chk.status === 'pass' ? '#2ea043' : chk.status === 'warn' ? '#d29922' : 'var(--text-muted)'
+              }}
+            >
+              {chk.status === 'pass' ? '✓' : chk.status === 'warn' ? '⚠' : 'ℹ'} {chk.label}
+            </span>
+          ))}
         </div>
-        {readiness.issues.length > 0 && (
-          <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-            {readiness.issues.map((issue, idx) => <li key={idx}>{issue}</li>)}
-          </ul>
-        )}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+          {(readiness.checks || []).map(chk => (
+            <div key={chk.id}>
+              <strong>{chk.label}:</strong> {chk.detail}
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Kconfig (*.conf) Editor */}
@@ -212,6 +234,11 @@ ConfigTab.propTypes = {
   layout: PropTypes.array.isRequired,
   keymap: PropTypes.object.isRequired,
   confText: PropTypes.string,
+  allConfFiles: PropTypes.array,
+  buildYamlText: PropTypes.string,
+  kconfigDefconfigText: PropTypes.string,
+  overlayText: PropTypes.string,
+  rawDts: PropTypes.string,
   onUpdateConf: PropTypes.func.isRequired,
   westText: PropTypes.string,
   onDownloadConf: PropTypes.func.isRequired

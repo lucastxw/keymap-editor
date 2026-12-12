@@ -134,34 +134,161 @@ function mapPhysicalLayout (physLayout) {
   }))
 }
 
-export async function connectZmkStudio (transportType = 'serial') {
-  const transport = transportType === 'ble' ? await connectGatt() : await connectSerial()
-  const conn = create_rpc_connection(transport)
-  return { conn, transport }
+export async function callRpcWithTimeout (conn, req, timeoutMs = 4000, stepName = 'RPC request', rpcFn = call_rpc) {
+  let timer = null
+  try {
+    return await Promise.race([
+      rpcFn(conn, req),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`${stepName} timed out after ${Math.round(timeoutMs / 1000)}s without a response from the keyboard.`))
+        }, timeoutMs)
+      })
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }
 
-export async function fetchStudioSnapshot (conn) {
-  const [infoResp, lockResp, physResp, keymapResp, listBehResp] = await Promise.all([
-    call_rpc(conn, { core: { getDeviceInfo: true } }),
-    call_rpc(conn, { core: { getLockState: true } }),
-    call_rpc(conn, { keymap: { getPhysicalLayouts: true } }),
-    call_rpc(conn, { keymap: { getKeymap: true } }),
-    call_rpc(conn, { behaviors: { listAllBehaviors: true } })
-  ])
+export function disconnectZmkStudio (session) {
+  if (!session) return
+  try {
+    session.abortController?.abort()
+  } catch {
+    // Ignore abort errors
+  }
+  try {
+    session.transport?.abortController?.abort()
+  } catch {
+    // Ignore transport abort errors
+  }
+}
+
+function startNotificationLoop (notificationStream, signal, onLockStateChange, onDisconnect) {
+  if (!notificationStream?.getReader) return
+  const reader = notificationStream.getReader()
+  const onAbort = () => {
+    reader.cancel().catch(() => {})
+  }
+  signal?.addEventListener('abort', onAbort, { once: true })
+
+  ;(async () => {
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value?.core?.lockStateChanged !== undefined) {
+          const unlocked = value.core.lockStateChanged === LockState.ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED
+          onLockStateChange?.(unlocked)
+        }
+      }
+    } catch {
+      // Stream closed or aborted
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+      try {
+        reader.releaseLock()
+      } catch {
+        // Ignore
+      }
+      if (!signal?.aborted) {
+        onDisconnect?.()
+      }
+    }
+  })()
+}
+
+export async function connectZmkStudio (transportType = 'serial', callbacks = {}) {
+  const { onStatus, onLockStateChange, onDisconnect } = callbacks
+  onStatus?.(transportType === 'ble' ? 'Waiting for Bluetooth pairing…' : 'Waiting for USB serial port selection…')
+
+  const transport = transportType === 'ble' ? await connectGatt() : await connectSerial()
+  const abortController = new AbortController()
+  const conn = create_rpc_connection(transport, { signal: abortController.signal })
+  const session = { conn, transport, abortController }
+
+  startNotificationLoop(conn.notification_readable, abortController.signal, onLockStateChange, onDisconnect)
+
+  try {
+    onStatus?.('Handshaking with keyboard (getDeviceInfo)…')
+    const infoResp = await callRpcWithTimeout(
+      conn,
+      { core: { getDeviceInfo: true } },
+      3500,
+      'Device handshake (getDeviceInfo)'
+    )
+
+    onStatus?.('Checking Studio lock state…')
+    const lockResp = await callRpcWithTimeout(
+      conn,
+      { core: { getLockState: true } },
+      3000,
+      'Lock state check (getLockState)'
+    )
+
+    const deviceInfo = infoResp?.core?.getDeviceInfo || null
+    const isUnlocked = lockResp?.core?.getLockState === LockState.ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED
+    return { ...session, deviceInfo, isUnlocked }
+  } catch (err) {
+    disconnectZmkStudio(session)
+    throw err
+  }
+}
+
+export async function getStudioLockState (conn) {
+  const lockResp = await callRpcWithTimeout(
+    conn,
+    { core: { getLockState: true } },
+    3000,
+    'Lock state check (getLockState)'
+  )
+  return lockResp?.core?.getLockState === LockState.ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED
+}
+
+export async function fetchStudioKeymapData (conn, deviceInfo = null, { onStatus } = {}) {
+  onStatus?.('Reading physical layouts…')
+  const physResp = await callRpcWithTimeout(
+    conn,
+    { keymap: { getPhysicalLayouts: true } },
+    5000,
+    'Reading physical layouts (getPhysicalLayouts)'
+  )
+
+  onStatus?.('Reading keymap layers…')
+  const keymapResp = await callRpcWithTimeout(
+    conn,
+    { keymap: { getKeymap: true } },
+    5000,
+    'Reading keymap layers (getKeymap)'
+  )
+
+  onStatus?.('Listing available behaviors…')
+  const listBehResp = await callRpcWithTimeout(
+    conn,
+    { behaviors: { listAllBehaviors: true } },
+    5000,
+    'Listing behaviors (listAllBehaviors)'
+  )
 
   const behaviorIds = listBehResp?.behaviors?.listAllBehaviors?.behaviors || []
-  const detailsList = await Promise.all(
-    behaviorIds.map(id =>
-      call_rpc(conn, { behaviors: { getBehaviorDetails: { behaviorId: id } } })
-        .then(r => r?.behaviors?.getBehaviorDetails)
-        .catch(() => null)
+  const detailsList = []
+  for (let i = 0; i < behaviorIds.length; i++) {
+    onStatus?.(`Loading behavior metadata (${i + 1}/${behaviorIds.length})…`)
+    const id = behaviorIds[i]
+    const det = await callRpcWithTimeout(
+      conn,
+      { behaviors: { getBehaviorDetails: { behaviorId: id } } },
+      2500,
+      `Behavior details (${id})`
     )
-  )
+      .then(r => r?.behaviors?.getBehaviorDetails)
+      .catch(() => null)
+    if (det) detailsList.push(det)
+  }
 
   const studioBehaviors = {}
   const codeToBehaviorId = {}
   for (const det of detailsList) {
-    if (!det) continue
     const code = resolveBehaviorCode(det.displayName, det.id)
     studioBehaviors[det.id] = { ...det, code }
     codeToBehaviorId[code] = det.id
@@ -228,9 +355,9 @@ export async function fetchStudioSnapshot (conn) {
   )
 
   return {
-    keyboardName: infoResp?.core?.getDeviceInfo?.name || 'ZMK Studio Device',
-    deviceInfo: infoResp?.core?.getDeviceInfo || null,
-    isUnlocked: lockResp?.core?.getLockState === LockState.ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED,
+    keyboardName: deviceInfo?.name || 'ZMK Studio Device',
+    deviceInfo,
+    isUnlocked: true,
     layout,
     layouts,
     layoutNames,
@@ -282,7 +409,7 @@ export async function setStudioLayerBinding (conn, layerId, keyPosition, binding
     param2 = Number(p[1]?.value || 0) || 0
   }
 
-  return call_rpc(conn, {
+  return callRpcWithTimeout(conn, {
     keymap: {
       setLayerBinding: {
         layerId,
@@ -290,31 +417,135 @@ export async function setStudioLayerBinding (conn, layerId, keyPosition, binding
         binding: { behaviorId, param1, param2 }
       }
     }
-  })
+  }, 4000, 'Set live key binding (setLayerBinding)')
 }
 
 export async function saveStudioKeymap (conn) {
-  return call_rpc(conn, { keymap: { saveChanges: true } })
+  return callRpcWithTimeout(conn, { keymap: { saveChanges: true } }, 5000, 'Save changes to flash')
 }
 
 export async function discardStudioKeymap (conn) {
-  return call_rpc(conn, { keymap: { discardChanges: true } })
+  return callRpcWithTimeout(conn, { keymap: { discardChanges: true } }, 5000, 'Discard changes')
 }
 
-export function checkStudioReadiness (keymap, confText = '') {
-  const hasUnlockKey = (keymap?.layers || []).some(layer =>
+export function checkStudioReadiness (input, legacyConfText = '') {
+  const opts = (input && (Object.prototype.hasOwnProperty.call(input, 'keymap') || Object.prototype.hasOwnProperty.call(input, 'buildYamlText') || Object.prototype.hasOwnProperty.call(input, 'allConfFiles')))
+    ? input
+    : { keymap: input, confText: legacyConfText }
+
+  const {
+    keymap = null,
+    confText = '',
+    allConfFiles = [],
+    buildYamlText = '',
+    kconfigDefconfigText = '',
+    overlayText = '',
+    rawDts = ''
+  } = opts
+
+  const confEntries = [
+    ...(confText ? [{ name: 'keymap.conf', text: confText }] : []),
+    ...(allConfFiles || [])
+  ]
+  const combinedConfs = confEntries.map(f => f.text || '').join('\n')
+  const combinedDts = [overlayText, rawDts].filter(Boolean).join('\n')
+
+  // 1. Studio Enablement (build.yaml cmake-args, any *.conf, or Kconfig.defconfig)
+  const inBuildYaml = /-DCONFIG_ZMK_STUDIO\s*=\s*y\b|CONFIG_ZMK_STUDIO\s*=\s*y\b/.test(buildYamlText)
+  const matchedConf = confEntries.find(f => /(?:^|\n)\s*CONFIG_ZMK_STUDIO\s*=\s*y\b/.test(f.text || ''))
+  const inKconfigDef = /\bconfig\s+ZMK_STUDIO\b[\s\S]*?\bdefault\s+y\b/.test(kconfigDefconfigText)
+
+  const studioEnabled = Boolean(inBuildYaml || matchedConf || inKconfigDef)
+  const studioEnabledSource = inBuildYaml
+    ? 'build.yaml'
+    : matchedConf
+      ? matchedConf.name
+      : inKconfigDef
+        ? 'Kconfig.defconfig'
+        : ''
+
+  // 2. USB RPC Transport snippet
+  const hasUsbRpcSnippet = /\bstudio-rpc-usb-uart\b/.test(buildYamlText)
+
+  // 3. Physical Layout node + chosen reference
+  const hasPhysicalLayout = /compatible\s*=\s*"zmk,physical-layout"/.test(combinedDts) &&
+    /&key_physical_attrs\b/.test(combinedDts)
+  const hasChosenPhysicalLayout = /zmk,physical-layout\s*=\s*&[A-Za-z0-9_-]+/.test(combinedDts)
+
+  // 4. Unlock binding (&studio_unlock in layers or combos, or CONFIG_ZMK_STUDIO_LOCKING=n)
+  const hasUnlockInLayer = (keymap?.layers || []).some(layer =>
     layer.some(b => b?.value === '&studio_unlock')
   )
+  const hasUnlockInCombo = (keymap?.combos || []).some(c => c.binding?.value === '&studio_unlock')
+  const hasUnlockKey = hasUnlockInLayer || hasUnlockInCombo
+
+  const lockingDisabled =
+    /CONFIG_ZMK_STUDIO_LOCKING\s*=\s*n\b/.test(buildYamlText) ||
+    /(?:^|\n)\s*CONFIG_ZMK_STUDIO_LOCKING\s*=\s*n\b/.test(combinedConfs) ||
+    /\bconfig\s+ZMK_STUDIO_LOCKING\b[\s\S]*?\bdefault\s+n\b/.test(kconfigDefconfigText)
+
   const reservedCount = keymap?.reserved_layers?.length || 0
-  const hasConfigFlag = /(?:^|\n)\s*CONFIG_ZMK_STUDIO\s*=\s*y\b/.test(confText || '')
+  const hasAnyRepoConfig = Boolean(buildYamlText || confEntries.length > 0 || kconfigDefconfigText)
+
+  const checks = [
+    {
+      id: 'studio-enabled',
+      label: 'ZMK Studio Enabled (CONFIG_ZMK_STUDIO=y)',
+      status: studioEnabled ? 'pass' : hasAnyRepoConfig ? 'warn' : 'info',
+      detail: studioEnabled
+        ? `Enabled via ${studioEnabledSource}`
+        : 'Not detected in build.yaml (-DCONFIG_ZMK_STUDIO=y), *.conf, or Kconfig.defconfig.'
+    },
+    {
+      id: 'usb-rpc',
+      label: 'USB RPC Transport (studio-rpc-usb-uart)',
+      status: hasUsbRpcSnippet ? 'pass' : buildYamlText ? 'info' : 'info',
+      detail: hasUsbRpcSnippet
+        ? 'Found snippet: studio-rpc-usb-uart in build.yaml'
+        : 'Not found in build.yaml (required for USB Serial; optional for BLE-only).'
+    },
+    {
+      id: 'physical-layout',
+      label: 'Devicetree Physical Layout (zmk,physical-layout)',
+      status: hasPhysicalLayout ? 'pass' : combinedDts ? 'info' : 'info',
+      detail: hasPhysicalLayout
+        ? (hasChosenPhysicalLayout ? 'Found zmk,physical-layout + chosen property' : 'Found zmk,physical-layout node')
+        : 'Usually provided by your board/shield DTS (or custom .overlay).'
+    },
+    {
+      id: 'unlock-key',
+      label: 'Studio Unlock (&studio_unlock)',
+      status: (hasUnlockKey || lockingDisabled) ? 'pass' : 'warn',
+      detail: hasUnlockKey
+        ? 'Found &studio_unlock in keymap'
+        : lockingDisabled
+          ? 'Locking disabled (CONFIG_ZMK_STUDIO_LOCKING=n)'
+          : 'Add &studio_unlock to a layer/combo unless CONFIG_ZMK_STUDIO_LOCKING=n is set.'
+    }
+  ]
 
   const issues = []
-  if (!hasUnlockKey) {
-    issues.push('Add &studio_unlock to at least one layer so you can unlock ZMK Studio on your keyboard.')
+  if (!hasUnlockKey && !lockingDisabled) {
+    issues.push('Add &studio_unlock to at least one layer or combo so you can unlock ZMK Studio (unless CONFIG_ZMK_STUDIO_LOCKING=n).')
   }
-  if (confText && !hasConfigFlag) {
-    issues.push('Enable CONFIG_ZMK_STUDIO=y in your keyboard .conf file.')
+  if (hasAnyRepoConfig && !studioEnabled) {
+    issues.push('Enable CONFIG_ZMK_STUDIO=y in build.yaml (central target cmake-args), a *.conf file, or Kconfig.defconfig.')
+  }
+  if (buildYamlText && !hasUsbRpcSnippet) {
+    issues.push('For USB connections, add snippet: studio-rpc-usb-uart to the central/dongle target in build.yaml.')
   }
 
-  return { hasUnlockKey, reservedCount, hasConfigFlag, issues }
+  return {
+    studioEnabled,
+    studioEnabledSource,
+    hasConfigFlag: studioEnabled,
+    hasUsbRpcSnippet,
+    hasPhysicalLayout,
+    hasChosenPhysicalLayout,
+    hasUnlockKey,
+    lockingDisabled,
+    reservedCount,
+    checks,
+    issues
+  }
 }

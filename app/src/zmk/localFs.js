@@ -67,13 +67,25 @@ export async function loadKeymapFromLocalFiles (allFiles, targetFile) {
   const confEntry =
     allFiles.find(f => f.name === `${baseName}.conf`) ||
     allFiles.find(f => f.name.endsWith('.conf'))
+  const allConfEntries = allFiles.filter(f => f.name.endsWith('.conf'))
   const westEntry = allFiles.find(f => f.name === 'west.yml')
+  const buildYamlEntry = allFiles.find(f => f.name === 'build.yaml')
+  const kconfigDefEntry = allFiles.find(f => f.name === 'Kconfig.defconfig')
   const overlayEntry =
     allFiles.find(f => f.name === `${baseName}.overlay` || f.name === `${baseName}.dtsi`) ||
     allFiles.find(f => f.name.endsWith('.overlay') || f.name.endsWith('.dtsi'))
 
-  const confText = confEntry ? await (await confEntry.handle.getFile()).text() : ''
+  const allConfFiles = await Promise.all(
+    allConfEntries.map(async f => ({
+      name: f.name,
+      path: f.path,
+      text: await (await f.handle.getFile()).text()
+    }))
+  )
+  const confText = (confEntry && allConfFiles.find(f => f.name === confEntry.name)?.text) || allConfFiles[0]?.text || ''
   const westText = westEntry ? await (await westEntry.handle.getFile()).text() : ''
+  const buildYamlText = buildYamlEntry ? await (await buildYamlEntry.handle.getFile()).text() : ''
+  const kconfigDefconfigText = kconfigDefEntry ? await (await kconfigDefEntry.handle.getFile()).text() : ''
   const overlayText = overlayEntry ? await (await overlayEntry.handle.getFile()).text() : ''
 
   if (overlayText) {
@@ -124,6 +136,10 @@ export async function loadKeymapFromLocalFiles (allFiles, targetFile) {
     keymap,
     rawDts,
     confFile: confEntry ? { name: confEntry.name, path: confEntry.path, text: confText, handle: confEntry.handle } : null,
+    allConfFiles,
+    buildYamlText,
+    kconfigDefconfigText,
+    overlayText,
     westFile: westEntry ? { name: westEntry.name, path: westEntry.path, text: westText, handle: westEntry.handle } : null,
     layoutWarning
   }

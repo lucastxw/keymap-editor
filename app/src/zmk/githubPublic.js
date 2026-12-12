@@ -114,16 +114,35 @@ export async function fetchPublicRepoKeymap (repoInput, branch, token, preferred
   const confFile =
     configFiles.find(f => f.type === 'file' && f.name === `${baseName}.conf`) ||
     configFiles.find(f => f.type === 'file' && f.name.endsWith('.conf'))
+  const allConfMeta = configFiles.filter(f => f.type === 'file' && f.name.endsWith('.conf'))
   const westFile = configFiles.find(f => f.type === 'file' && f.name === 'west.yml')
+  const kconfigDefFile = configFiles.find(f => f.type === 'file' && f.name === 'Kconfig.defconfig')
   const overlayFile =
     configFiles.find(f => f.type === 'file' && (f.name === `${baseName}.overlay` || f.name === `${baseName}.dtsi`)) ||
     configFiles.find(f => f.type === 'file' && (f.name.endsWith('.overlay') || f.name.endsWith('.dtsi')))
 
-  const [confText, westText, overlayText] = await Promise.all([
-    confFile ? fetchGitHubFileText(confFile, token).catch(() => '') : Promise.resolve(''),
+  const [allConfFiles, westText, overlayText, kconfigDefconfigText, buildYamlText] = await Promise.all([
+    Promise.all(
+      allConfMeta.map(async f => ({
+        name: f.name,
+        path: f.path,
+        text: await fetchGitHubFileText(f, token).catch(() => '')
+      }))
+    ),
     westFile ? fetchGitHubFileText(westFile, token).catch(() => '') : Promise.resolve(''),
-    overlayFile ? fetchGitHubFileText(overlayFile, token).catch(() => '') : Promise.resolve('')
+    overlayFile ? fetchGitHubFileText(overlayFile, token).catch(() => '') : Promise.resolve(''),
+    kconfigDefFile ? fetchGitHubFileText(kconfigDefFile, token).catch(() => '') : Promise.resolve(''),
+    axios
+      .get(`${GITHUB_API}/repos/${repo}/contents/build.yaml${refQuery}`, {
+        headers: buildGitHubHeaders(token, { Accept: 'application/vnd.github.raw+json' }),
+        responseType: 'text',
+        transformResponse: [data => data]
+      })
+      .then(res => res.data || '')
+      .catch(() => '')
   ])
+
+  const confText = (confFile && allConfFiles.find(f => f.name === confFile.name)?.text) || allConfFiles[0]?.text || ''
 
   if (overlayText) {
     const sensorNames = parseKeymapSensorsDts(overlayText)
@@ -175,6 +194,10 @@ export async function fetchPublicRepoKeymap (repoInput, branch, token, preferred
     keymap,
     rawDts,
     confFile: confFile ? { name: confFile.name, path: confFile.path, text: confText } : null,
+    allConfFiles,
+    buildYamlText,
+    kconfigDefconfigText,
+    overlayText,
     westFile: westFile ? { name: westFile.name, path: westFile.path, text: westText } : null,
     layoutWarning
   }

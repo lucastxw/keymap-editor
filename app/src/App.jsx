@@ -616,6 +616,11 @@ function App () {
                 layout={layout}
                 keymap={activeKeymap}
                 confText={confText}
+                allConfFiles={sourceOther?.allConfFiles || []}
+                buildYamlText={sourceOther?.buildYamlText || ''}
+                kconfigDefconfigText={sourceOther?.kconfigDefconfigText || ''}
+                overlayText={sourceOther?.overlayText || ''}
+                rawDts={sourceOther?.rawDts || ''}
                 onUpdateConf={nextConf => {
                   setConfText(nextConf)
                   setConfDirty(true)

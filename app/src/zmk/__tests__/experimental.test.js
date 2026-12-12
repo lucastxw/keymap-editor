@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  callRpcWithTimeout,
   checkStudioReadiness,
   hidUsageToZmkParam,
   zmkParamToHidUsage
@@ -35,6 +36,44 @@ describe('ZMK Studio client helpers', () => {
     expect(res.reservedCount).toBe(1)
     expect(res.hasConfigFlag).toBe(false)
     expect(res.issues.length).toBe(2)
+  })
+
+  it('detects Studio readiness via build.yaml, central-specific .conf, physical layout, and locking=n', () => {
+    const res = checkStudioReadiness({
+      keymap: { layers: [[{ value: '&kp', params: [{ value: 'A', params: [] }] }]] },
+      buildYamlText: `
+        include:
+          - board: nice_nano_v2
+            shield: split_left
+            snippet: studio-rpc-usb-uart
+            cmake-args: -DCONFIG_ZMK_STUDIO=y
+      `,
+      allConfFiles: [{ name: 'split_left.conf', text: 'CONFIG_ZMK_STUDIO_LOCKING=n\n' }],
+      overlayText: `
+        / {
+          chosen { zmk,physical-layout = &phys0; };
+          phys0: phys0 {
+            compatible = "zmk,physical-layout";
+            keys = <&key_physical_attrs 100 100 0 0 0 0 0>;
+          };
+        };
+      `
+    })
+
+    expect(res.studioEnabled).toBe(true)
+    expect(res.studioEnabledSource).toBe('build.yaml')
+    expect(res.hasUsbRpcSnippet).toBe(true)
+    expect(res.hasPhysicalLayout).toBe(true)
+    expect(res.hasChosenPhysicalLayout).toBe(true)
+    expect(res.lockingDisabled).toBe(true)
+    expect(res.issues).toEqual([])
+  })
+
+  it('rejects hung RPC calls cleanly with callRpcWithTimeout', async () => {
+    const neverResolves = () => new Promise(() => {})
+    await expect(
+      callRpcWithTimeout({}, { core: { getDeviceInfo: true } }, 30, 'Test handshake', neverResolves)
+    ).rejects.toThrow(/Test handshake timed out/)
   })
 })
 

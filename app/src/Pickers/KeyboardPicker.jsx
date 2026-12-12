@@ -18,7 +18,9 @@ import {
 } from '../zmk/localFs'
 import {
   connectZmkStudio,
-  fetchStudioSnapshot,
+  disconnectZmkStudio,
+  fetchStudioKeymapData,
+  getStudioLockState,
   isWebBluetoothSupported,
   isWebSerialSupported
 } from '../zmk/studioClient'
@@ -130,11 +132,14 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
   const [fsError, setFsError] = useState(null)
 
   // ZMK Studio Live connection state
-  const [studioConn, setStudioConn] = useState(null)
+  const [studioSession, setStudioSession] = useState(null)
+  const [studioLastTransport, setStudioLastTransport] = useState('serial')
   const [studioDeviceName, setStudioDeviceName] = useState('')
   const [studioUnlocked, setStudioUnlocked] = useState(false)
   const [studioConnecting, setStudioConnecting] = useState(false)
-  const [studioError, setStudioError] = useState(null)
+  const [studioStep, setStudioStep] = useState('')
+  const [studioUnlockModalOpen, setStudioUnlockModalOpen] = useState(false)
+  const [studioErrorModal, setStudioErrorModal] = useState(null)
 
   const emitSelection = useCallback((src, payload) => {
     const { layout, keymap, ...rest } = payload
@@ -466,46 +471,134 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
     }
   }, [emitSelection])
 
-  const handleConnectStudio = useCallback(async (transportType) => {
+  const buildStudioHints = useCallback((transportType, errMsg = '') => {
+    const hints = []
+    if (/Another|in use|open|NetworkError/i.test(errMsg)) {
+      hints.push('Close or disconnect zmk.studio (or any serial terminal) if it is still holding the USB serial port.')
+    }
+    if (transportType === 'serial') {
+      hints.push('Ensure your central/dongle build in build.yaml includes snippet: studio-rpc-usb-uart and -DCONFIG_ZMK_STUDIO=y.')
+      hints.push('On split keyboards, plug the USB cable into the central half (or dongle), not the peripheral half.')
+    } else {
+      hints.push('Ensure CONFIG_ZMK_STUDIO=y is enabled on your central/dongle target and the keyboard is paired.')
+    }
+    hints.push('If your firmware was built with locking enabled, make sure &studio_unlock is bound on a layer or combo.')
+    return hints
+  }, [])
+
+  const loadUnlockedStudioKeymap = useCallback(async (session) => {
+    if (!session?.conn) return
     setStudioConnecting(true)
-    setStudioError(null)
+    setStudioStep('Reading keymap from keyboard…')
     try {
-      const { conn } = await connectZmkStudio(transportType)
-      const snapshot = await fetchStudioSnapshot(conn)
-      setStudioConn(conn)
-      setStudioDeviceName(snapshot.keyboardName)
-      setStudioUnlocked(snapshot.isUnlocked)
+      const snapshot = await fetchStudioKeymapData(session.conn, session.deviceInfo, {
+        onStatus: msg => setStudioStep(msg)
+      })
+      setStudioUnlockModalOpen(false)
+      setStudioUnlocked(true)
       emitSelection('zmk-studio', {
         ...snapshot,
-        studioConn: conn
+        studioConn: session.conn
       })
     } catch (err) {
-      if (err.name !== 'NotFoundError') {
-        setStudioError(err.message || 'Failed to connect via ZMK Studio.')
-      }
+      setStudioErrorModal({
+        title: 'Failed to Read ZMK Studio Keymap',
+        message: err.message || 'Could not load keymap data from the connected keyboard.',
+        hints: buildStudioHints(studioLastTransport, err.message)
+      })
     } finally {
       setStudioConnecting(false)
+      setStudioStep('')
     }
-  }, [emitSelection])
+  }, [emitSelection, buildStudioHints, studioLastTransport])
+
+  const handleDisconnectStudio = useCallback(() => {
+    disconnectZmkStudio(studioSession)
+    setStudioSession(null)
+    setStudioDeviceName('')
+    setStudioUnlocked(false)
+    setStudioConnecting(false)
+    setStudioStep('')
+    setStudioUnlockModalOpen(false)
+  }, [studioSession])
+
+  useEffect(() => {
+    return () => {
+      disconnectZmkStudio(studioSession)
+    }
+  }, [studioSession])
+
+  const handleConnectStudio = useCallback(async (transportType) => {
+    disconnectZmkStudio(studioSession)
+    setStudioLastTransport(transportType)
+    setStudioConnecting(true)
+    setStudioErrorModal(null)
+    setStudioUnlockModalOpen(false)
+    setStudioStep(transportType === 'ble' ? 'Waiting for Bluetooth device…' : 'Waiting for USB serial port…')
+
+    try {
+      let activeSession = null
+      const session = await connectZmkStudio(transportType, {
+        onStatus: msg => setStudioStep(msg),
+        onLockStateChange: unlocked => {
+          setStudioUnlocked(unlocked)
+          if (unlocked && activeSession) {
+            setStudioUnlockModalOpen(false)
+            loadUnlockedStudioKeymap(activeSession)
+          }
+        },
+        onDisconnect: () => {
+          setStudioSession(null)
+          setStudioDeviceName('')
+          setStudioUnlocked(false)
+          setStudioUnlockModalOpen(false)
+        }
+      })
+      activeSession = session
+      setStudioSession(session)
+      setStudioDeviceName(session.deviceInfo?.name || 'ZMK Studio Device')
+      setStudioUnlocked(session.isUnlocked)
+
+      if (session.isUnlocked) {
+        await loadUnlockedStudioKeymap(session)
+      } else {
+        setStudioConnecting(false)
+        setStudioStep('')
+        setStudioUnlockModalOpen(true)
+      }
+    } catch (err) {
+      setStudioConnecting(false)
+      setStudioStep('')
+      if (err.name === 'NotFoundError' || /cancelled/i.test(err.message || '')) {
+        return
+      }
+      setStudioErrorModal({
+        title: 'ZMK Studio Connection Failed',
+        message: err.message || 'Could not establish an RPC connection with the keyboard.',
+        hints: buildStudioHints(transportType, err.message)
+      })
+    }
+  }, [studioSession, loadUnlockedStudioKeymap, buildStudioHints])
 
   const handleReloadStudio = useCallback(async () => {
-    if (!studioConn) return
-    setStudioConnecting(true)
-    setStudioError(null)
+    if (!studioSession?.conn) return
+    setStudioErrorModal(null)
     try {
-      const snapshot = await fetchStudioSnapshot(studioConn)
-      setStudioDeviceName(snapshot.keyboardName)
-      setStudioUnlocked(snapshot.isUnlocked)
-      emitSelection('zmk-studio', {
-        ...snapshot,
-        studioConn
-      })
+      const unlocked = await getStudioLockState(studioSession.conn)
+      setStudioUnlocked(unlocked)
+      if (!unlocked) {
+        setStudioUnlockModalOpen(true)
+        return
+      }
+      await loadUnlockedStudioKeymap(studioSession)
     } catch (err) {
-      setStudioError(err.message || 'Failed to refresh from ZMK Studio device.')
-    } finally {
-      setStudioConnecting(false)
+      setStudioErrorModal({
+        title: 'Failed to Refresh ZMK Studio Device',
+        message: err.message || 'Could not communicate with the keyboard.',
+        hints: buildStudioHints(studioLastTransport, err.message)
+      })
     }
-  }, [studioConn, emitSelection])
+  }, [studioSession, loadUnlockedStudioKeymap, buildStudioHints, studioLastTransport])
 
   return (
     <div className="source-panel">
@@ -789,7 +882,7 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
 
       {source === 'zmk-studio' && (
         <>
-          {!studioConn ? (
+          {!studioSession ? (
             <>
               {isWebSerialSupported() && (
                 <button
@@ -817,8 +910,17 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
           ) : (
             <>
               <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>
-                {studioDeviceName} ({studioUnlocked ? 'Unlocked' : 'Locked — tap &studio_unlock'})
+                {studioDeviceName} ({studioUnlocked ? 'Unlocked' : 'Locked'})
               </span>
+              {!studioUnlocked && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setStudioUnlockModalOpen(true)}
+                >
+                  Unlock
+                </button>
+              )}
               <button
                 type="button"
                 className="btn"
@@ -831,18 +933,24 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
               <button
                 type="button"
                 className="btn"
-                onClick={() => {
-                  setStudioConn(null)
-                  setStudioDeviceName('')
-                  setStudioUnlocked(false)
-                }}
+                onClick={handleDisconnectStudio}
               >
                 Disconnect
               </button>
             </>
           )}
-          {studioError && (
-            <span style={{ color: '#d9534f', fontSize: '0.82rem' }}>{studioError}</span>
+          {studioConnecting && studioStep && (
+            <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+              <span>{studioStep}</span>
+              <button
+                type="button"
+                className="btn"
+                style={{ fontSize: '0.74rem', padding: '2px 8px' }}
+                onClick={handleDisconnectStudio}
+              >
+                Cancel
+              </button>
+            </span>
           )}
         </>
       )}
@@ -859,6 +967,82 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
 
       {source === 'github' && (
         <GithubPicker onSelect={payload => emitSelection('github', payload)} />
+      )}
+
+      {studioUnlockModalOpen && studioSession && (
+        <Modal
+          ariaLabelledBy="studio-unlock-title"
+          onClose={() => setStudioUnlockModalOpen(false)}
+        >
+          <div style={{ padding: '18px 22px', width: 'min(90vw, 480px)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <h2 id="studio-unlock-title" style={{ margin: 0, fontSize: '1.1rem' }}>
+              Unlock {studioDeviceName} to Continue
+            </h2>
+            <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              Connected to your keyboard, but ZMK Studio is currently <strong>locked</strong>. Press your <code>&amp;studio_unlock</code> key on the keyboard — your keymap will load automatically once unlocked.
+            </p>
+            <a
+              href="https://zmk.dev/docs/keymaps/behaviors/studio-unlock"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ fontSize: '0.84rem', color: 'var(--selection)' }}
+            >
+              ZMK Docs: Studio Unlock Behavior →
+            </a>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+              <button type="button" className="btn" onClick={handleDisconnectStudio}>
+                Disconnect
+              </button>
+              <button type="button" className="btn btn-primary" onClick={handleReloadStudio}>
+                Check Unlock Status
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {studioErrorModal && (
+        <Modal
+          ariaLabelledBy="studio-error-title"
+          onClose={() => setStudioErrorModal(null)}
+        >
+          <div style={{ padding: '18px 22px', width: 'min(90vw, 520px)', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h2 id="studio-error-title" style={{ margin: 0, fontSize: '1.1rem', color: '#d9534f' }}>
+                {studioErrorModal.title}
+              </h2>
+              <button type="button" className="btn" onClick={() => setStudioErrorModal(null)}>
+                Close
+              </button>
+            </div>
+            <p style={{ margin: 0, fontSize: '0.88rem', fontWeight: 600 }}>
+              {studioErrorModal.message}
+            </p>
+            {studioErrorModal.hints?.length > 0 && (
+              <div style={{ padding: '10px 12px', borderRadius: '8px', backgroundColor: 'var(--bg-page)', border: '1px solid var(--border-subtle)' }}>
+                <strong style={{ fontSize: '0.8rem', display: 'block', marginBottom: '6px' }}>Troubleshooting Tips:</strong>
+                <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '0.82rem', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  {studioErrorModal.hints.map((hint, idx) => <li key={idx}>{hint}</li>)}
+                </ul>
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button type="button" className="btn" onClick={() => setStudioErrorModal(null)}>
+                Close
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setStudioErrorModal(null)
+                  handleConnectStudio(studioLastTransport)
+                }}
+              >
+                Retry Connection
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {patModalOpen && (
