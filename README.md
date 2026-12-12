@@ -2,8 +2,8 @@
 
 A standalone, browser-based WYSIWYG editor for [ZMK Firmware](https://zmk.dev) keymaps — modernized with full devicetree editing (Layers, Conditional Layers, Combos, Macros, Custom Behaviors), Smart Keypress Search & Physical Key Capture, GitHub OAuth & Actions firmware build tracking, and multi-layer PDF/PNG/SVG export.
 
-- **Live Stable App (`main`):** **[https://lucastxw.github.io/](https://lucastxw.github.io/)**
-- **Experimental Preview (`experimental`):** **[https://lucastxw.github.io/experimental/](https://lucastxw.github.io/experimental/)** *(includes WebSerial/WebBLE ZMK Studio live connection, Pointing Input Processors, `*.conf`/`west.yml` editor, and community behavior templates)*
+- **Live Stable Web Version (`main`):** **[https://lucastxw.github.io/](https://lucastxw.github.io/)**
+- **Beta / Experimental Preview (`experimental`):** **[https://lucastxw.github.io/experimental/](https://lucastxw.github.io/experimental/)** *(includes ZMK Studio live USB/BLE, Undo/Redo, Pointing Input Processors, `*.conf`/`west.yml` editor, and community module templates)*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./screenshots/editor-dark.png">
@@ -14,6 +14,27 @@ A standalone, browser-based WYSIWYG editor for [ZMK Firmware](https://zmk.dev) k
 > **Fork & Maintenance Notice**
 >
 > This project is an actively maintained fork of **[nickcoutsos/keymap-editor](https://github.com/nickcoutsos/keymap-editor)** by **Nick Coutsos**. When source code updates to the upstream repository were discontinued, this fork modernized the codebase for current ZMK Firmware releases, migrated the frontend to a standalone static Vite + React SPA, and added new workflow, export, and ZMK authoring features.
+
+---
+
+## Accessing the Web & Beta Versions
+
+No installation is required—both versions run directly in your browser as static web apps:
+
+| Version | URL | Branch | Best For |
+| --- | --- | --- | --- |
+| **Stable Web Version** | **[https://lucastxw.github.io/](https://lucastxw.github.io/)** | `main` | Everyday keymap editing, GitHub commits & Actions build tracking, and PDF/PNG/SVG export. |
+| **Beta / Experimental** | **[https://lucastxw.github.io/experimental/](https://lucastxw.github.io/experimental/)** | `experimental` | Testing upcoming features: live ZMK Studio (USB/BLE), Undo/Redo, Pointing & Config tabs, and UI previews. |
+
+### Quick Start
+1. **Stable Web Version:** Open **[https://lucastxw.github.io/](https://lucastxw.github.io/)** and pick a **Source** in the top bar:
+   - **Demo Presets** to explore without a repository
+   - **GitHub Repo (Public URL)** to load any public `owner/zmk-config`
+   - **My GitHub (Private & Public)** to sign in (OAuth on Cloudflare Pages or Fine-Grained PAT) and commit changes directly
+   - **Local Folder / Local Files / Paste `.keymap`** to edit local files directly
+2. **Beta / Experimental Version:** Open **[https://lucastxw.github.io/experimental/](https://lucastxw.github.io/experimental/)** (or click the **Experimental** badge in the top header of the beta site to return to Stable).
+   - **Browser note:** Live **ZMK Studio** connections (WebSerial / WebBluetooth) and **Local Folder** editing require a Chromium-based browser (Chrome, Edge, or Brave).
+   - **ZMK Studio firmware requirements:** Your firmware must enable `CONFIG_ZMK_STUDIO=y` (and `snippet: studio-rpc-usb-uart` in `build.yaml` for USB) plus a `zmk,physical-layout` and `&studio_unlock` binding (unless `CONFIG_ZMK_STUDIO_LOCKING=n`).
 
 ---
 
@@ -61,9 +82,10 @@ npm run build    # Build static bundle to app/dist/
 From the repository root:
 
 ```bash
-npm test              # Run frontend unit & interaction tests
-npm run build         # Build static app
-npm run deploy:pages  # Build and deploy main to https://lucastxw.github.io/
+npm test                     # Run frontend unit & interaction tests
+npm run build                # Build static app
+npm run deploy:pages         # Build and deploy main to https://lucastxw.github.io/
+npm run deploy:experimental  # Build and deploy experimental to https://lucastxw.github.io/experimental/
 ```
 
 ## Deploying on Cloudflare Pages (with 1-Click GitHub Login)
