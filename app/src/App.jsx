@@ -218,7 +218,7 @@ function App () {
         for (let kIdx = 0; kIdx < newLayer.length; kIdx++) {
           if (encodeKeyBinding(oldLayer[kIdx]) !== encodeKeyBinding(newLayer[kIdx])) {
             try {
-              await setStudioLayerBinding(sourceOther.studioConn, layerId, kIdx, newLayer[kIdx], codeMap)
+              await setStudioLayerBinding(sourceOther.studioConn, layerId, kIdx, newLayer[kIdx], codeMap, sourceOther.studioMeta)
               setCommitStatus({ type: 'success', text: `Live updated key #${kIdx + 1} on ZMK Studio device.` })
             } catch (err) {
               setCommitStatus({ type: 'error', text: err.message || 'Failed to push binding to ZMK Studio device.' })

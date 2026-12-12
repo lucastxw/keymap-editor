@@ -13,34 +13,79 @@ export function isWebBluetoothSupported () {
 
 const DISPLAY_NAME_TO_CODE = {
   'key press': '&kp',
+  key_press: '&kp',
+  kp: '&kp',
   'momentary layer': '&mo',
+  momentary_layer: '&mo',
+  mo: '&mo',
   'layer-tap': '&lt',
   'layer tap': '&lt',
+  layer_tap: '&lt',
+  lt: '&lt',
   'mod-tap': '&mt',
   'mod tap': '&mt',
+  mod_tap: '&mt',
+  mt: '&mt',
   transparent: '&trans',
+  trans: '&trans',
   none: '&none',
   'to layer': '&to',
+  to_layer: '&to',
+  to: '&to',
   'toggle layer': '&tog',
+  toggle_layer: '&tog',
+  tog: '&tog',
   'sticky layer': '&sl',
+  sticky_layer: '&sl',
+  sl: '&sl',
   'sticky key': '&sk',
+  sticky_key: '&sk',
+  sk: '&sk',
   'key toggle': '&kt',
+  key_toggle: '&kt',
+  kt: '&kt',
   'caps word': '&caps_word',
+  caps_word: '&caps_word',
   'key repeat': '&key_repeat',
+  key_repeat: '&key_repeat',
   bluetooth: '&bt',
+  bt: '&bt',
   'output selection': '&out',
+  outputs: '&out',
+  out: '&out',
   'external power': '&ext_power',
+  ext_power: '&ext_power',
   'rgb underglow': '&rgb_ug',
+  rgb_underglow: '&rgb_ug',
+  rgb_ug: '&rgb_ug',
   backlight: '&bl',
+  bl: '&bl',
   'system reset': '&sys_reset',
+  sys_reset: '&sys_reset',
+  reset: '&sys_reset',
   bootloader: '&bootloader',
   'soft off': '&soft_off',
+  soft_off: '&soft_off',
   'zmk studio unlock': '&studio_unlock',
+  studio_unlock: '&studio_unlock',
   'grave/escape': '&gresc',
+  'grave escape': '&gresc',
+  gresc: '&gresc',
   'mouse key press': '&mkp',
+  mouse_key_press: '&mkp',
+  'mouse button': '&mkp',
+  mkp: '&mkp',
   'mouse move': '&mmv',
-  'mouse scroll': '&msc'
+  'mouse movement': '&mmv',
+  mouse_move: '&mmv',
+  mmv: '&mmv',
+  'mouse scroll': '&msc',
+  'mouse wheel': '&msc',
+  mouse_scroll: '&msc',
+  msc: '&msc'
 }
+
+const BUILTIN_BEHAVIOR_CODES = new Set(Object.values(DISPLAY_NAME_TO_CODE))
 
 const HID_KB_USAGE_TO_ZMK = {
   0x04: 'A', 0x05: 'B', 0x06: 'C', 0x07: 'D', 0x08: 'E', 0x09: 'F',
@@ -56,15 +101,147 @@ const HID_KB_USAGE_TO_ZMK = {
   0x39: 'CAPS',
   0x3a: 'F1', 0x3b: 'F2', 0x3c: 'F3', 0x3d: 'F4', 0x3e: 'F5', 0x3f: 'F6',
   0x40: 'F7', 0x41: 'F8', 0x42: 'F9', 0x43: 'F10', 0x44: 'F11', 0x45: 'F12',
+  0x46: 'PSCRN', 0x47: 'SLCK', 0x48: 'PAUSE_BREAK',
   0x49: 'INS', 0x4a: 'HOME', 0x4b: 'PG_UP', 0x4c: 'DEL', 0x4d: 'END', 0x4e: 'PG_DN',
   0x4f: 'RIGHT', 0x50: 'LEFT', 0x51: 'DOWN', 0x52: 'UP',
+  0x53: 'KP_NUM', 0x54: 'KP_DIVIDE', 0x55: 'KP_MULTIPLY', 0x56: 'KP_MINUS', 0x57: 'KP_PLUS',
+  0x58: 'KP_ENTER', 0x59: 'KP_N1', 0x5a: 'KP_N2', 0x5b: 'KP_N3', 0x5c: 'KP_N4',
+  0x5d: 'KP_N5', 0x5e: 'KP_N6', 0x5f: 'KP_N7', 0x60: 'KP_N8', 0x61: 'KP_N9',
+  0x62: 'KP_N0', 0x63: 'KP_DOT',
+  0x65: 'K_APP',
+  0x68: 'F13', 0x69: 'F14', 0x6a: 'F15', 0x6b: 'F16', 0x6c: 'F17', 0x6d: 'F18',
+  0x6e: 'F19', 0x6f: 'F20', 0x70: 'F21', 0x71: 'F22', 0x72: 'F23', 0x73: 'F24',
   0xe0: 'LCTRL', 0xe1: 'LSHFT', 0xe2: 'LALT', 0xe3: 'LGUI',
   0xe4: 'RCTRL', 0xe5: 'RSHFT', 0xe6: 'RALT', 0xe7: 'RGUI'
+}
+
+const CONSUMER_USAGE_TO_ZMK = {
+  0x6f: 'C_BRI_UP',
+  0x70: 'C_BRI_DN',
+  0xb5: 'C_NEXT',
+  0xb6: 'C_PREV',
+  0xb7: 'C_STOP',
+  0xcd: 'C_PP',
+  0xe2: 'C_MUTE',
+  0xe9: 'C_VOL_UP',
+  0xea: 'C_VOL_DN'
 }
 
 const ZMK_TO_HID_KB_USAGE = Object.fromEntries(
   Object.entries(HID_KB_USAGE_TO_ZMK).map(([usage, code]) => [code, Number(usage)])
 )
+
+const ZMK_TO_CONSUMER_USAGE = Object.fromEntries(
+  Object.entries(CONSUMER_USAGE_TO_ZMK).map(([usage, code]) => [code, Number(usage)])
+)
+
+const ZMK_KEYCODE_ALIASES = {
+  ENTER: 'RET',
+  RETURN: 'RET',
+  ESCAPE: 'ESC',
+  BACKSPACE: 'BSPC',
+  DELETE: 'DEL',
+  SPC: 'SPACE',
+  LSHIFT: 'LSHFT',
+  RSHIFT: 'RSHFT',
+  LCTL: 'LCTRL',
+  RCTL: 'RCTRL',
+  LCMD: 'LGUI',
+  LMETA: 'LGUI',
+  RCMD: 'RGUI',
+  RMETA: 'RGUI',
+  NUMBER_0: 'N0',
+  NUMBER_1: 'N1',
+  NUMBER_2: 'N2',
+  NUMBER_3: 'N3',
+  NUMBER_4: 'N4',
+  NUMBER_5: 'N5',
+  NUMBER_6: 'N6',
+  NUMBER_7: 'N7',
+  NUMBER_8: 'N8',
+  NUMBER_9: 'N9'
+}
+
+function makeCommandMap (idToCode, aliases = {}) {
+  const codeToId = { ...aliases }
+  for (const [id, code] of Object.entries(idToCode)) {
+    codeToId[code] = Number(id)
+  }
+  return { idToCode, codeToId }
+}
+
+const MKP_COMMANDS = makeCommandMap(
+  { 1: 'MB1', 2: 'MB2', 4: 'MB3', 8: 'MB4', 16: 'MB5' },
+  { LCLK: 1, RCLK: 2, MCLK: 4 }
+)
+
+const BT_COMMANDS = makeCommandMap({
+  0: 'BT_CLR',
+  1: 'BT_NXT',
+  2: 'BT_PRV',
+  3: 'BT_SEL',
+  4: 'BT_CLR_ALL',
+  5: 'BT_DISC'
+})
+
+const OUT_COMMANDS = makeCommandMap({
+  0: 'OUT_TOG',
+  1: 'OUT_USB',
+  2: 'OUT_BLE',
+  3: 'OUT_NONE'
+})
+
+const RGB_COMMANDS = makeCommandMap({
+  0: 'RGB_TOG',
+  1: 'RGB_ON',
+  2: 'RGB_OFF',
+  3: 'RGB_HUI',
+  4: 'RGB_HUD',
+  5: 'RGB_SAI',
+  6: 'RGB_SAD',
+  7: 'RGB_BRI',
+  8: 'RGB_BRD',
+  9: 'RGB_SPI',
+  10: 'RGB_SPD',
+  11: 'RGB_EFF',
+  12: 'RGB_EFR',
+  13: 'RGB_EFS',
+  14: 'RGB_COLOR_HSB'
+})
+
+const BL_COMMANDS = makeCommandMap({
+  0: 'BL_ON',
+  1: 'BL_OFF',
+  2: 'BL_TOG',
+  3: 'BL_INC',
+  4: 'BL_DEC',
+  5: 'BL_CYCLE',
+  6: 'BL_SET'
+})
+
+const EP_COMMANDS = makeCommandMap({
+  0: 'EP_OFF',
+  1: 'EP_ON',
+  2: 'EP_TOG'
+})
+
+const COMMAND_TABLES = {
+  '&mkp': MKP_COMMANDS,
+  '&bt': BT_COMMANDS,
+  '&out': OUT_COMMANDS,
+  '&rgb_ug': RGB_COMMANDS,
+  '&bl': BL_COMMANDS,
+  '&ext_power': EP_COMMANDS
+}
+
+const ZERO_PARAM_BEHAVIORS = new Set([
+  '&trans', '&none', '&caps_word', '&key_repeat',
+  '&studio_unlock', '&sys_reset', '&bootloader', '&soft_off', '&gresc'
+])
+
+const LAYER_ONLY_BEHAVIORS = new Set(['&mo', '&to', '&tog', '&sl'])
+const SINGLE_KEYCODE_BEHAVIORS = new Set(['&kp', '&sk', '&kt'])
+const SECOND_PARAM_COMMANDS = new Set(['BT_SEL', 'BT_DISC', 'BL_SET'])
 
 const MOD_BIT_TO_WRAPPER = [
   [0x01, 'LC'],
@@ -88,7 +265,7 @@ export function hidUsageToZmkParam (rawParam) {
   if (page === 0x07 || page === 0x00) {
     baseCode = HID_KB_USAGE_TO_ZMK[id] || `0x${id.toString(16)}`
   } else if (page === 0x0c) {
-    baseCode = id === 0xe9 ? 'C_VOL_UP' : id === 0xea ? 'C_VOL_DN' : id === 0xe2 ? 'C_MUTE' : id === 0xcd ? 'C_PP' : `C_${id}`
+    baseCode = CONSUMER_USAGE_TO_ZMK[id] || `C_${id}`
   }
 
   let node = { value: baseCode, params: [] }
@@ -109,15 +286,317 @@ export function zmkParamToHidUsage (paramNode) {
     modMask |= WRAPPER_TO_MOD_BIT[current.value]
     current = current.params[0]
   }
-  const val = String(current?.value ?? '')
-  if (/^\d+$/.test(val)) return Number(val)
+  const rawVal = String(current?.value ?? '')
+  if (/^\d+$/.test(rawVal)) return Number(rawVal)
+  const val = ZMK_KEYCODE_ALIASES[rawVal] || rawVal
+  if (ZMK_TO_CONSUMER_USAGE[val] !== undefined) {
+    return ((modMask & 0xff) << 24) | (0x0c << 16) | (ZMK_TO_CONSUMER_USAGE[val] & 0xffff)
+  }
+  if (/^C_\d+$/.test(val)) {
+    const cid = Number(val.slice(2))
+    return ((modMask & 0xff) << 24) | (0x0c << 16) | (cid & 0xffff)
+  }
   const usageId = ZMK_TO_HID_KB_USAGE[val] ?? 0
   return ((modMask & 0xff) << 24) | (0x07 << 16) | (usageId & 0xffff)
 }
 
-function resolveBehaviorCode (displayName, id) {
+export function unpackStudioPointingVector (rawParam) {
+  const u32 = (Number(rawParam) || 0) >>> 0
+  const x = (u32 >> 16)
+  const y = ((u32 & 0xffff) << 16) >> 16
+  return { x, y }
+}
+
+export function packStudioPointingVector (x, y) {
+  return ((((x & 0xffff) << 16) | (y & 0xffff)) >>> 0)
+}
+
+export function decodeStudioPointingMove (rawParam, kind = 'mmv') {
+  const { x, y } = unpackStudioPointingVector(rawParam)
+  if (kind === 'msc') {
+    if (x === 0 && y > 0) return 'SCRL_UP'
+    if (x === 0 && y < 0) return 'SCRL_DOWN'
+    if (x < 0 && y === 0) return 'SCRL_LEFT'
+    if (x > 0 && y === 0) return 'SCRL_RIGHT'
+    return (x === 0 && y === 0) ? String(rawParam || 0) : `SCRL(${x},${y})`
+  }
+  if (x === 0 && y < 0) return 'MOVE_UP'
+  if (x === 0 && y > 0) return 'MOVE_DOWN'
+  if (x < 0 && y === 0) return 'MOVE_LEFT'
+  if (x > 0 && y === 0) return 'MOVE_RIGHT'
+  return (x === 0 && y === 0) ? String(rawParam || 0) : `MOVE(${x},${y})`
+}
+
+export function encodeStudioPointingMove (code, speed = null) {
+  const val = String(code || '').trim()
+  if (/^\d+$/.test(val)) return Number(val)
+
+  const moveSpeed = speed || 600
+  const scrlSpeed = speed || 10
+  switch (val) {
+    case 'MOVE_UP': return packStudioPointingVector(0, -moveSpeed)
+    case 'MOVE_DOWN': return packStudioPointingVector(0, moveSpeed)
+    case 'MOVE_LEFT': return packStudioPointingVector(-moveSpeed, 0)
+    case 'MOVE_RIGHT': return packStudioPointingVector(moveSpeed, 0)
+    case 'SCRL_UP': return packStudioPointingVector(0, scrlSpeed)
+    case 'SCRL_DOWN': return packStudioPointingVector(0, -scrlSpeed)
+    case 'SCRL_LEFT': return packStudioPointingVector(-scrlSpeed, 0)
+    case 'SCRL_RIGHT': return packStudioPointingVector(scrlSpeed, 0)
+  }
+
+  const vecMatch = val.match(/^(?:MOVE|SCRL)\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)$/)
+  if (vecMatch) {
+    return packStudioPointingVector(Number(vecMatch[1]), Number(vecMatch[2]))
+  }
+  return 0
+}
+
+export function inferPointingBehaviorFromBindings (bindingsForBehavior, metadata = []) {
+  const hasHidOrLayer = (metadata || []).some(set =>
+    [...(set.param1 || []), ...(set.param2 || [])].some(d => d?.hidUsage || d?.layerId)
+  )
+  if (hasHidOrLayer) return null
+
+  const nonZero = (bindingsForBehavior || []).filter(b => (b?.param1 || 0) !== 0 && (b?.param2 || 0) === 0)
+  if (nonZero.length === 0) return null
+
+  let hasNegativeOrHighShiftedX = false
+  let maxMag = 0
+
+  for (const b of nonZero) {
+    const { x, y } = unpackStudioPointingVector(b.param1)
+    if (Math.abs(x) > 5000 || Math.abs(y) > 5000) return null
+    if (x !== 0 && y !== 0) return null
+    if (x < 0 || y < 0 || (x !== 0 && y === 0)) {
+      hasNegativeOrHighShiftedX = true
+    }
+    maxMag = Math.max(maxMag, Math.abs(x), Math.abs(y))
+  }
+
+  if (!hasNegativeOrHighShiftedX || maxMag === 0) return null
+  return {
+    code: maxMag >= 100 ? '&mmv' : '&msc',
+    speed: maxMag
+  }
+}
+
+export function resolveBehaviorCode (displayName, id, inferredCode = null, usedCodes = null) {
   const key = String(displayName || '').trim().toLowerCase()
-  return DISPLAY_NAME_TO_CODE[key] || `&studio_${id}`
+  if (DISPLAY_NAME_TO_CODE[key]) {
+    return DISPLAY_NAME_TO_CODE[key]
+  }
+  if (inferredCode) {
+    return inferredCode
+  }
+  if (key) {
+    const stripped = key.startsWith('&') ? key.slice(1) : key
+    const slug = stripped.replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '')
+    if (slug) {
+      const candidate = `&${slug}`
+      if (usedCodes?.has(candidate)) {
+        return `${candidate}_${id}`
+      }
+      return candidate
+    }
+  }
+  return `&studio_${id}`
+}
+
+function collectParamDescriptors (metadata, slot) {
+  const list = []
+  for (const set of metadata || []) {
+    for (const d of set?.[slot] || []) {
+      list.push(d)
+    }
+  }
+  return list
+}
+
+function decodeByMetadata (rawVal, descriptors) {
+  if (!descriptors || descriptors.length === 0) {
+    return { value: String(rawVal), params: [] }
+  }
+  if (descriptors.some(d => d?.hidUsage)) {
+    return hidUsageToZmkParam(rawVal || 0)
+  }
+  if (descriptors.some(d => d?.layerId)) {
+    return { value: String(rawVal || 0), params: [] }
+  }
+  const matchedConst = descriptors.find(d => d?.constant !== undefined && d.constant === rawVal && d.name)
+  if (matchedConst) {
+    return { value: matchedConst.name, params: [] }
+  }
+  return { value: String(rawVal), params: [] }
+}
+
+function encodeByMetadata (paramNode, descriptors) {
+  if (!paramNode) return 0
+  if (descriptors?.some(d => d?.hidUsage)) {
+    return zmkParamToHidUsage(paramNode)
+  }
+  const val = String(paramNode.value ?? '')
+  const matchedConst = descriptors?.find(d => d?.constant !== undefined && d.name === val)
+  if (matchedConst) return matchedConst.constant
+  return Number(val) || 0
+}
+
+export function decodeStudioBinding (code, rawBinding, behaviorMeta = null) {
+  const param1 = rawBinding?.param1 || 0
+  const param2 = rawBinding?.param2 || 0
+
+  if (ZERO_PARAM_BEHAVIORS.has(code)) {
+    return { value: code, params: [] }
+  }
+  if (LAYER_ONLY_BEHAVIORS.has(code)) {
+    return { value: code, params: [{ value: String(param1), params: [] }] }
+  }
+  if (code === '&lt') {
+    return {
+      value: code,
+      params: [
+        { value: String(param1), params: [] },
+        hidUsageToZmkParam(param2)
+      ]
+    }
+  }
+  if (code === '&mt') {
+    return {
+      value: code,
+      params: [
+        hidUsageToZmkParam(param1),
+        hidUsageToZmkParam(param2)
+      ]
+    }
+  }
+  if (SINGLE_KEYCODE_BEHAVIORS.has(code)) {
+    return {
+      value: code,
+      params: [hidUsageToZmkParam(param1)]
+    }
+  }
+  if (code === '&mmv' || code === '&msc') {
+    return {
+      value: code,
+      params: [{ value: decodeStudioPointingMove(param1, code.slice(1)), params: [] }]
+    }
+  }
+  if (COMMAND_TABLES[code]) {
+    const cmdCode = COMMAND_TABLES[code].idToCode[param1] ?? String(param1)
+    const params = [{ value: cmdCode, params: [] }]
+    if (SECOND_PARAM_COMMANDS.has(cmdCode)) {
+      params.push({ value: String(param2), params: [] })
+    }
+    return { value: code, params }
+  }
+
+  const metadata = behaviorMeta?.metadata
+  if (metadata?.length) {
+    const p1Descs = collectParamDescriptors(metadata, 'param1')
+    const p2Descs = collectParamDescriptors(metadata, 'param2')
+    const p1HasValue = p1Descs.some(d => !d.nil)
+    const p2HasValue = p2Descs.some(d => !d.nil)
+    const params = []
+    if (p1HasValue || param1) {
+      params.push(decodeByMetadata(param1, p1Descs))
+    }
+    if (p2HasValue || param2) {
+      params.push(decodeByMetadata(param2, p2Descs))
+    }
+    return { value: code, params }
+  }
+
+  return {
+    value: code,
+    params: [
+      ...(param1 ? [{ value: String(param1), params: [] }] : []),
+      ...(param2 ? [{ value: String(param2), params: [] }] : [])
+    ]
+  }
+}
+
+export function encodeStudioBindingParams (code, params = [], studioMeta = null) {
+  let param1 = 0
+  let param2 = 0
+
+  if (ZERO_PARAM_BEHAVIORS.has(code)) {
+    return { param1: 0, param2: 0 }
+  }
+  if (LAYER_ONLY_BEHAVIORS.has(code)) {
+    param1 = Number(params[0]?.value || 0)
+    return { param1, param2: 0 }
+  }
+  if (code === '&lt') {
+    param1 = Number(params[0]?.value || 0)
+    param2 = zmkParamToHidUsage(params[1])
+    return { param1, param2 }
+  }
+  if (code === '&mt') {
+    param1 = zmkParamToHidUsage(params[0])
+    param2 = zmkParamToHidUsage(params[1])
+    return { param1, param2 }
+  }
+  if (SINGLE_KEYCODE_BEHAVIORS.has(code)) {
+    param1 = zmkParamToHidUsage(params[0])
+    return { param1, param2: 0 }
+  }
+  if (code === '&mmv' || code === '&msc') {
+    const speed = code === '&mmv'
+      ? (studioMeta?.pointingSpeeds?.moveSpeed || 600)
+      : (studioMeta?.pointingSpeeds?.scrlSpeed || 10)
+    param1 = encodeStudioPointingMove(params[0]?.value, speed)
+    return { param1, param2: 0 }
+  }
+  if (COMMAND_TABLES[code]) {
+    const cmdVal = String(params[0]?.value ?? '')
+    const mapped = COMMAND_TABLES[code].codeToId[cmdVal]
+    param1 = mapped !== undefined ? mapped : (Number(cmdVal) || 0)
+    if (SECOND_PARAM_COMMANDS.has(cmdVal)) {
+      param2 = Number(params[1]?.value || 0) || 0
+    }
+    return { param1, param2 }
+  }
+
+  const behaviorId = studioMeta?.codeToBehaviorId?.[code]
+  const metadata = studioMeta?.studioBehaviors?.[behaviorId]?.metadata
+  if (metadata?.length) {
+    const p1Descs = collectParamDescriptors(metadata, 'param1')
+    const p2Descs = collectParamDescriptors(metadata, 'param2')
+    param1 = encodeByMetadata(params[0], p1Descs)
+    param2 = encodeByMetadata(params[1], p2Descs)
+    return { param1, param2 }
+  }
+
+  param1 = Number(params[0]?.value || 0) || 0
+  param2 = Number(params[1]?.value || 0) || 0
+  return { param1, param2 }
+}
+
+function buildStudioCustomBehavior (code, det) {
+  const p1Descs = collectParamDescriptors(det.metadata, 'param1')
+  const p2Descs = collectParamDescriptors(det.metadata, 'param2')
+  const params = []
+  const mapSlot = (descs) => {
+    if (!descs.some(d => !d.nil)) return null
+    if (descs.some(d => d.layerId)) return 'layer'
+    if (descs.some(d => d.hidUsage)) return 'keycode'
+    return {
+      name: descs.find(d => d.name)?.name || 'Value',
+      type: 'number',
+      min: descs.find(d => d.range)?.range?.min ?? 0,
+      max: descs.find(d => d.range)?.range?.max ?? 65535
+    }
+  }
+  const slot1 = mapSlot(p1Descs)
+  const slot2 = mapSlot(p2Descs)
+  if (slot1) params.push(slot1)
+  if (slot2) params.push(slot2)
+
+  return {
+    code,
+    name: det.displayName || code,
+    description: det.displayName ? `ZMK Studio behavior (${det.displayName})` : `ZMK Studio behavior #${det.id}`,
+    params
+  }
 }
 
 function mapPhysicalLayout (physLayout) {
@@ -286,12 +765,45 @@ export async function fetchStudioKeymapData (conn, deviceInfo = null, { onStatus
     if (det) detailsList.push(det)
   }
 
+  const km = keymapResp?.keymap?.getKeymap
+  const studioLayers = km?.layers || []
+
+  const bindingsByBehaviorId = {}
+  for (const layer of studioLayers) {
+    for (const b of layer.bindings || []) {
+      if (!bindingsByBehaviorId[b.behaviorId]) {
+        bindingsByBehaviorId[b.behaviorId] = []
+      }
+      bindingsByBehaviorId[b.behaviorId].push(b)
+    }
+  }
+
   const studioBehaviors = {}
   const codeToBehaviorId = {}
+  const customBehaviors = {}
+  const usedCodes = new Set()
+  const pointingSpeeds = { moveSpeed: 600, scrlSpeed: 10 }
+
   for (const det of detailsList) {
-    const code = resolveBehaviorCode(det.displayName, det.id)
+    const key = String(det.displayName || '').trim().toLowerCase()
+    let inferredCode = null
+    if (!DISPLAY_NAME_TO_CODE[key]) {
+      const inferred = inferPointingBehaviorFromBindings(bindingsByBehaviorId[det.id], det.metadata)
+      if (inferred && !usedCodes.has(inferred.code)) {
+        inferredCode = inferred.code
+        if (inferred.code === '&mmv') pointingSpeeds.moveSpeed = inferred.speed
+        if (inferred.code === '&msc') pointingSpeeds.scrlSpeed = inferred.speed
+      }
+    }
+
+    const code = resolveBehaviorCode(det.displayName, det.id, inferredCode, usedCodes)
+    usedCodes.add(code)
     studioBehaviors[det.id] = { ...det, code }
     codeToBehaviorId[code] = det.id
+
+    if (!BUILTIN_BEHAVIOR_CODES.has(code)) {
+      customBehaviors[code] = buildStudioCustomBehavior(code, det)
+    }
   }
 
   const physData = physResp?.keymap?.getPhysicalLayouts
@@ -305,8 +817,6 @@ export async function fetchStudioKeymapData (conn, deviceInfo = null, { onStatus
   const activeLayoutName = layoutNames[physData?.activeLayoutIndex || 0] || layoutNames[0] || 'default'
   const layout = layouts[activeLayoutName] || []
 
-  const km = keymapResp?.keymap?.getKeymap
-  const studioLayers = km?.layers || []
   const layerIds = studioLayers.map(l => l.id)
   const layerNames = studioLayers.map((l, i) => l.name || `Layer ${i}`)
 
@@ -314,43 +824,7 @@ export async function fetchStudioKeymapData (conn, deviceInfo = null, { onStatus
     (layer.bindings || []).map(b => {
       const meta = studioBehaviors[b.behaviorId]
       const code = meta?.code || '&none'
-      if (code === '&trans' || code === '&none' || code === '&caps_word' || code === '&key_repeat' || code === '&studio_unlock' || code === '&sys_reset' || code === '&bootloader' || code === '&soft_off' || code === '&gresc') {
-        return { value: code, params: [] }
-      }
-      if (code === '&mo' || code === '&to' || code === '&tog' || code === '&sl') {
-        return { value: code, params: [{ value: String(b.param1 || 0), params: [] }] }
-      }
-      if (code === '&lt') {
-        return {
-          value: code,
-          params: [
-            { value: String(b.param1 || 0), params: [] },
-            hidUsageToZmkParam(b.param2 || 0)
-          ]
-        }
-      }
-      if (code === '&mt') {
-        return {
-          value: code,
-          params: [
-            hidUsageToZmkParam(b.param1 || 0),
-            hidUsageToZmkParam(b.param2 || 0)
-          ]
-        }
-      }
-      if (code === '&kp' || code === '&sk' || code === '&kt') {
-        return {
-          value: code,
-          params: [hidUsageToZmkParam(b.param1 || 0)]
-        }
-      }
-      return {
-        value: code,
-        params: [
-          ...(b.param1 ? [{ value: String(b.param1), params: [] }] : []),
-          ...(b.param2 ? [{ value: String(b.param2), params: [] }] : [])
-        ]
-      }
+      return decodeStudioBinding(code, b, meta)
     })
   )
 
@@ -373,41 +847,30 @@ export async function fetchStudioKeymapData (conn, deviceInfo = null, { onStatus
       macros: [],
       behaviors: [],
       reconfigurations: [],
-      customBehaviors: {},
+      customBehaviors,
       dirtySections: {}
     },
     studioMeta: {
       layerIds,
       studioBehaviors,
       codeToBehaviorId,
+      pointingSpeeds,
       availableLayers: km?.availableLayers || 0
     }
   }
 }
 
-export async function setStudioLayerBinding (conn, layerId, keyPosition, binding, codeToBehaviorId) {
+export async function setStudioLayerBinding (conn, layerId, keyPosition, binding, codeToBehaviorId, studioMeta = null) {
   const behaviorId = codeToBehaviorId?.[binding?.value]
   if (behaviorId === undefined) {
     throw new Error(`Behavior ${binding?.value} is not available in this keyboard's Studio firmware.`)
   }
 
-  let param1 = 0
-  let param2 = 0
-  const p = binding?.params || []
-  if (binding.value === '&mo' || binding.value === '&to' || binding.value === '&tog' || binding.value === '&sl') {
-    param1 = Number(p[0]?.value || 0)
-  } else if (binding.value === '&lt') {
-    param1 = Number(p[0]?.value || 0)
-    param2 = zmkParamToHidUsage(p[1])
-  } else if (binding.value === '&mt') {
-    param1 = zmkParamToHidUsage(p[0])
-    param2 = zmkParamToHidUsage(p[1])
-  } else if (binding.value === '&kp' || binding.value === '&sk' || binding.value === '&kt') {
-    param1 = zmkParamToHidUsage(p[0])
-  } else {
-    param1 = Number(p[0]?.value || 0) || 0
-    param2 = Number(p[1]?.value || 0) || 0
-  }
+  const { param1, param2 } = encodeStudioBindingParams(
+    binding.value,
+    binding?.params || [],
+    studioMeta
+  )
 
   return callRpcWithTimeout(conn, {
     keymap: {
