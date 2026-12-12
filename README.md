@@ -1,14 +1,16 @@
-# <img alt="Keymap Editor Icon" height="24px" src="./app/public/editor-icon.png" /> ZMK Keymap Editor
+# <img alt="Keymap Editor Icon" height="24px" src="./app/public/editor-icon.png" /> ZMK Keymap Editor — Experimental (Beta)
 
-A standalone, browser-based WYSIWYG editor for [ZMK Firmware](https://zmk.dev) keymaps — modernized with full devicetree editing (Layers, Conditional Layers, Combos, Macros, Custom Behaviors), Smart Keypress Search & Physical Key Capture, GitHub OAuth & Actions firmware build tracking, and multi-layer PDF/PNG/SVG export.
-
-- **Live Stable App (`main`):** **[https://lucastxw.github.io/](https://lucastxw.github.io/)**
-- **Experimental Preview (`experimental`):** **[https://lucastxw.github.io/experimental/](https://lucastxw.github.io/experimental/)** *(includes WebSerial/WebBLE ZMK Studio live connection, Pointing Input Processors, `*.conf`/`west.yml` editor, and community behavior templates)*
+> **Beta / Experimental Branch (`experimental`)**
+>
+> You are viewing the **experimental** branch of ZMK Keymap Editor, featuring **Live Keyboard (ZMK Studio)** over USB/BLE, **Undo / Redo**, **Hold-Tap & Modifier Keycap Hierarchy**, **Pointing Input Processors**, **`.conf` / `west.yml` Configuration**, and **Community ZMK Module Templates**.
+>
+> - **Live Beta / Experimental App:** **[https://lucastxw.github.io/experimental/](https://lucastxw.github.io/experimental/)**
+> - **Live Stable App (`main`):** **[https://lucastxw.github.io/](https://lucastxw.github.io/)** *(recommended if you want the stable release without beta features)*
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./screenshots/editor-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="./screenshots/editor-light.png">
-  <img alt="ZMK Keymap Editor showing the Corne 42-key split layout, 5-tab navigation, and layer sidebar" src="./screenshots/editor-light.png">
+  <img alt="ZMK Keymap Editor showing the Corne 42-key split layout, tab navigation, and layer sidebar" src="./screenshots/editor-light.png">
 </picture>
 
 > **Fork & Maintenance Notice**
@@ -17,9 +19,36 @@ A standalone, browser-based WYSIWYG editor for [ZMK Firmware](https://zmk.dev) k
 
 ---
 
-## Features
+## Accessing the Beta & Stable Versions
 
-### Visual 5-Tab ZMK Workspace
+| Version | URL | Branch | Notes |
+| --- | --- | --- | --- |
+| **Beta / Experimental** | **[https://lucastxw.github.io/experimental/](https://lucastxw.github.io/experimental/)** | `experimental` | Includes ZMK Studio live USB/BLE, Undo/Redo, Pointing & Config tabs, and Hold-Tap keycap polish. |
+| **Stable Web Version** | **[https://lucastxw.github.io/](https://lucastxw.github.io/)** | `main` | Stable everyday editor (also linked via the **Experimental** badge in the beta header). |
+
+### Experimental Feature Highlights
+
+- **Live Keyboard (ZMK Studio) over WebSerial (USB) & WebBluetooth (BLE):**
+  - Connect directly to ZMK Studio-enabled keyboards from Chromium browsers (Chrome, Edge, Brave) with real-time binding updates, **Save to Flash**, and **Discard** controls.
+  - Persistent connection across source switches: switch temporarily to **GitHub** or **Demo Presets** and switch back without dropping the hardware session (`Connected` indicator in the Source selector); **Disconnect** cleanly drains and closes the serial port / GATT link.
+  - Full RPC decoding & encoding for `&mmv` (`MOVE_UP..RIGHT`), `&msc` (`SCRL_UP..RIGHT`), `&mkp` (`MB1..MB5`), `&bt`, `&out`, `&rgb_ug`, `&bl`, `&ext_power`, consumer usages, and custom firmware behaviors.
+  - Interactive **Unlock Modal**, **Connection Diagnostics Modal**, and a **4-point ZMK Studio Readiness Checker** (`build.yaml`, `*.conf`, `Kconfig.defconfig`, `studio-rpc-usb-uart`, `zmk,physical-layout`, and `&studio_unlock`).
+- **Undo / Redo (`Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`):**
+  - Toolbar **Undo** and **Redo** buttons plus global keyboard shortcuts across key edits, layer changes, bulk conversions, raw code edits, and deprecation fixes—synced live with ZMK Studio when connected.
+- **Hold-Tap & Modifier Keycap Visual Hierarchy:**
+  - Hold-tap keys (`&mt`, `&lt`, and custom 2-parameter hold-taps) display **Hold** inside a compact secondary pill on top and **Tap** in full bold below; modified `&kp` keys (`Alt+Ctrl` + `TAB`, `HYPER`, `MEH`) share the same bracketless pill-and-base styling across the live board, modal preview, and PNG/JPEG/PDF/SVG exports.
+- **Pointing & Input Processors Tab:**
+  - Visual editor for ZMK input listener overrides (`&mmv_input_listener`, `&msc_input_listener`, `&zip_xy_scaler`, `&zip_temp_layer`, etc.).
+- **Config (`*.conf`, `west.yml`, Wakeup) Tab:**
+  - Inspect/edit Kconfig options (`CONFIG_ZMK_SLEEP`, `CONFIG_ZMK_STUDIO`, etc.), view `west.yml` dependencies, and generate `zmk,kscan-wakeup-source` soft-off overlay snippets.
+- **Community ZMK Module Templates:**
+  - 1-click starter templates in **Behaviors** for popular community ZMK modules (`auto-layer`, `tri-state`, `leader`, etc.).
+
+---
+
+## Core Workspace Features
+
+### Visual ZMK Workspace
 - **Layers:**
   - Interactive physical layout canvas with responsive keycap sizing and padding, drag-and-drop layer reordering (automatically remapping layer index references across `&mo`/`&lt`/`&to`/`&tog`/`&sl`, combos, and conditional layers), inline layer rename, duplicate layer, and **ZMK Studio Reserved Slots** (`status = "reserved"`).
   - **Quick Assign:** Rapidly populate a layer by typing on your physical keyboard or clicking an on-screen `QWERTY`, `Dvorak`, `Colemak`, or `Colemak Mod-DH` palette.
@@ -61,9 +90,10 @@ npm run build    # Build static bundle to app/dist/
 From the repository root:
 
 ```bash
-npm test              # Run frontend unit & interaction tests
-npm run build         # Build static app
-npm run deploy:pages  # Build and deploy main to https://lucastxw.github.io/
+npm test                     # Run frontend unit & interaction tests
+npm run build                # Build static app
+npm run deploy:experimental  # Build and deploy experimental to https://lucastxw.github.io/experimental/
+npm run deploy:pages         # Build and deploy main to https://lucastxw.github.io/
 ```
 
 ## Deploying on Cloudflare Pages (with 1-Click GitHub Login)
