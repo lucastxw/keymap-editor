@@ -62,12 +62,30 @@ const inputStyle = {
 
 const PUBLIC_REPO_KEY = 'keymap_editor_public_repo'
 const PUBLIC_BRANCH_KEY = 'keymap_editor_public_branch'
+const PUBLIC_REPOS_LIST_KEY = 'keymap_editor_public_repos'
+
+function loadSavedPublicRepos () {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PUBLIC_REPOS_LIST_KEY) || '[]')
+    const list = Array.isArray(raw) ? raw.filter(Boolean) : []
+    const last = localStorage.getItem(PUBLIC_REPO_KEY)
+    if (last && !list.includes(last)) {
+      list.unshift(last)
+    }
+    return list
+  } catch {
+    const last = localStorage.getItem(PUBLIC_REPO_KEY)
+    return last ? [last] : []
+  }
+}
 
 function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
   const [source, setSource] = useState(defaultSource)
   const [presetId, setPresetId] = useState(DEMO_PRESETS[0].id)
 
   // Public GitHub state
+  const [savedPublicRepos, setSavedPublicRepos] = useState(() => loadSavedPublicRepos())
+  const [addingPublicRepo, setAddingPublicRepo] = useState(() => loadSavedPublicRepos().length === 0)
   const [repoInput, setRepoInput] = useState(() => localStorage.getItem(PUBLIC_REPO_KEY) || '')
   const [branches, setBranches] = useState([])
   const [selectedBranch, setSelectedBranch] = useState(() => localStorage.getItem(PUBLIC_BRANCH_KEY) || '')
@@ -284,10 +302,19 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
       setSelectedBranch(branchToUse)
 
       const loaded = await fetchPublicRepoKeymap(trimmedRepo, branchToUse, undefined, preferredFile)
+      const canonicalRepo = loaded.repo || trimmedRepo
       setPublicKeymapFiles(loaded.availableKeymapFiles || [])
       setSelectedPublicKeymap(loaded.fileName || '')
-      localStorage.setItem(PUBLIC_REPO_KEY, loaded.repo || trimmedRepo)
+      setRepoInput(canonicalRepo)
+      localStorage.setItem(PUBLIC_REPO_KEY, canonicalRepo)
       localStorage.setItem(PUBLIC_BRANCH_KEY, branchToUse)
+      localStorage.setItem(`keymap_editor_public_branch:${canonicalRepo}`, branchToUse)
+      setSavedPublicRepos(prev => {
+        const next = [canonicalRepo, ...prev.filter(r => r !== canonicalRepo)]
+        localStorage.setItem(PUBLIC_REPOS_LIST_KEY, JSON.stringify(next))
+        return next
+      })
+      setAddingPublicRepo(false)
       emitSelection('github-public', loaded)
     } catch (err) {
       setRepoError(err.response?.data?.message || err.message || 'Failed to load repository.')
@@ -549,20 +576,74 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
 
       {source === 'github-public' && (
         <>
-          <div style={{ display: 'inline-flex', flexDirection: 'column', gap: '3px' }}>
-            <label htmlFor="public-repo-input" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-              GitHub Repository (owner/repo)
-            </label>
-            <input
-              id="public-repo-input"
-              type="text"
-              style={{ ...inputStyle, width: '220px' }}
-              value={repoInput}
-              onChange={e => setRepoInput(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') handleLoadPublicRepo() }}
-              placeholder="owner/zmk-config"
-            />
-          </div>
+          {!addingPublicRepo && savedPublicRepos.length > 0 ? (
+            <>
+              <Selector
+                id="public-repo-select"
+                label="Repository"
+                value={repoInput}
+                choices={savedPublicRepos.map(r => ({ id: r, name: r }))}
+                onUpdate={repo => {
+                  const perRepoBranch = localStorage.getItem(`keymap_editor_public_branch:${repo}`) || undefined
+                  setRepoInput(repo)
+                  handleLoadPublicRepo(perRepoBranch, repo)
+                }}
+              />
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setRepoInput('')
+                  setRepoError(null)
+                  setAddingPublicRepo(true)
+                }}
+                title="Add another public GitHub repository"
+              >
+                <Icon name="plus" />
+                <span>Add Repo</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <div style={{ display: 'inline-flex', flexDirection: 'column', gap: '3px' }}>
+                <label htmlFor="public-repo-input" style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                  GitHub Repository (owner/repo)
+                </label>
+                <input
+                  id="public-repo-input"
+                  type="text"
+                  style={{ ...inputStyle, width: '220px' }}
+                  value={repoInput}
+                  onChange={e => setRepoInput(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter') handleLoadPublicRepo() }}
+                  placeholder="owner/zmk-config"
+                  autoFocus={addingPublicRepo && savedPublicRepos.length > 0}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={loadingRepo || !repoInput.trim()}
+                onClick={() => handleLoadPublicRepo()}
+              >
+                {loadingRepo ? 'Loading...' : 'Load Repo'}
+              </button>
+              {savedPublicRepos.length > 0 && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    const fallbackRepo = localStorage.getItem(PUBLIC_REPO_KEY) || savedPublicRepos[0] || ''
+                    setRepoInput(fallbackRepo)
+                    setRepoError(null)
+                    setAddingPublicRepo(false)
+                  }}
+                >
+                  Cancel
+                </button>
+              )}
+            </>
+          )}
           {branches.length > 0 && (
             <Selector
               id="public-repo-branch"
@@ -587,14 +668,6 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
               }}
             />
           )}
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={loadingRepo || !repoInput.trim()}
-            onClick={() => handleLoadPublicRepo()}
-          >
-            {loadingRepo ? 'Loading...' : 'Load Repo'}
-          </button>
           {repoError && (
             <span style={{ color: '#d9534f', fontSize: '0.82rem' }}>{repoError}</span>
           )}

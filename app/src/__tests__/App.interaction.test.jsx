@@ -280,4 +280,26 @@ describe('App interactive UI flows', () => {
     expect(await screen.findByText(/ZMK Devicetree Code/i)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
   })
+
+  it('shows saved public GitHub repos as a clickable dropdown with Add Repo button', async () => {
+    localStorage.setItem('keymap_editor_public_repos', JSON.stringify(['owner/repo', 'org/example-repo']))
+    localStorage.setItem('keymap_editor_public_repo', 'owner/repo')
+
+    render(<App />)
+    expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    // Switch Source to GitHub Repo (Public URL) -> index 2
+    fireEvent.change(screen.getByLabelText('Source'), { target: { value: '2' } })
+
+    const repoDropdown = await screen.findByLabelText('Repository')
+    expect(repoDropdown.tagName).toBe('SELECT')
+    expect(screen.getByRole('option', { name: 'owner/repo' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: 'org/example-repo' })).toBeInTheDocument()
+
+    // Clicking Add Repo switches to the text input with Cancel button
+    fireEvent.click(screen.getByRole('button', { name: /Add Repo/i }))
+    expect(await screen.findByLabelText('GitHub Repository (owner/repo)')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByLabelText('Repository')).toBeInTheDocument()
+  })
 })
