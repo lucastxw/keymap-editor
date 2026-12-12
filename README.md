@@ -109,6 +109,16 @@ npm run deploy:pages         # Build and deploy main to https://lucastxw.github.
 
 ---
 
+## AI & Data Privacy Disclaimer
+
+- **AI-Assisted Development:** AI coding tools were used to help implement and iterate on the additional features in this fork—features built primarily for my own personal ZMK keyboard workflow. The core architecture, editor design, and ZMK foundation remain the work of the original developers (**Nick Coutsos** and the **ZMK / ZMK Studio Contributors**), with all new additions personally tested by me on real hardware and keymaps.
+- **How Your Data Is Kept Safe:**
+  - **100% Client-Side Execution:** All keymap parsing, editing, PNG/JPEG/PDF/SVG export, and local file operations run entirely in your browser. Nothing is sent to any analytics service, third-party backend, or AI service at runtime.
+  - **Local Storage Only for Preferences:** Only your UI settings (theme, display options, saved public repo names, and—if you choose to sign in—your GitHub token) are stored locally in your browser's `localStorage`.
+  - **Direct GitHub & Hardware Connections:** Repository reads/commits communicate directly with GitHub's official API (`api.github.com`) using your own OAuth token or Fine-Grained PAT (the optional Cloudflare Pages OAuth helper only exchanges the login code for a token and stores no user data). On `experimental`, ZMK Studio connects directly from your browser to your keyboard over WebSerial / WebBluetooth with no intermediary server.
+
+---
+
 ## Credits, Inspiration & Attribution
 
 - **Original Creator:** **[Nick Coutsos](https://github.com/nickcoutsos)** — creator of the original **[nickcoutsos/keymap-editor](https://github.com/nickcoutsos/keymap-editor)** project and [nickcoutsos.github.io/keymap-editor](https://nickcoutsos.github.io/keymap-editor/), whose WYSIWYG ZMK editor architecture, GitHub integration, and planned keymap diagram export vision directly inspired this fork.
