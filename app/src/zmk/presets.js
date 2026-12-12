@@ -1,4 +1,4 @@
-import { parseKeymapDts, parseLayoutJson } from './parser'
+import { generateFallbackLayout, parseKeymapDts, parseLayoutJson } from './parser'
 
 const CORNE_LAYOUT_JSON = {
   id: 'corne',
@@ -64,6 +64,45 @@ const CORNE_KEYMAP_DTS = `
 #include <dt-bindings/zmk/pointing.h>
 
 / {
+    behaviors {
+        hm: homerow_mods {
+            compatible = "zmk,behavior-hold-tap";
+            #binding-cells = <2>;
+            tapping-term-ms = <200>;
+            quick-tap-ms = <125>;
+            require-prior-idle-ms = <100>;
+            flavor = "balanced";
+            bindings = <&kp>, <&kp>;
+        };
+
+        greeting: greeting_macro {
+            compatible = "zmk,behavior-macro";
+            #binding-cells = <0>;
+            wait-ms = <20>;
+            tap-ms = <20>;
+            bindings = <&kp H &kp I>;
+        };
+    };
+
+    combos {
+        compatible = "zmk,combos";
+
+        combo_esc {
+            timeout-ms = <50>;
+            key-positions = <1 2>;
+            bindings = <&kp ESC>;
+        };
+    };
+
+    conditional_layers {
+        compatible = "zmk,conditional-layers";
+
+        tri_layer {
+            if-layers = <1 2>;
+            then-layer = <3>;
+        };
+    };
+
     keymap {
         compatible = "zmk,keymap";
 
@@ -75,6 +114,7 @@ const CORNE_KEYMAP_DTS = `
 &kp LSHFT  &kp Z  &kp X  &kp C     &kp V  &kp B      &kp N    &kp M  &kp COMMA  &kp DOT  &kp FSLH  &gresc
                          &kp LGUI  &mo 1  &kp SPACE  &kp RET  &mo 2  &kp RALT
             >;
+            sensor-bindings = <&inc_dec_kp C_VOL_UP C_VOL_DN>;
         };
 
         lower_layer {
@@ -227,6 +267,18 @@ export const DEMO_PRESETS = [
     layoutJson: SPLIT_36_LAYOUT_JSON,
     keymapDts: SPLIT_36_KEYMAP_DTS
   }
+]
+
+export const KEYBOARD_LAYOUT_PRESETS = [
+  { id: 'corne', name: 'Corne / crkbd (42 keys)', layout: parseLayoutJson(CORNE_LAYOUT_JSON) },
+  { id: 'split36', name: '36-key Split (3x5+3)', layout: parseLayoutJson(SPLIT_36_LAYOUT_JSON) },
+  { id: 'totem', name: 'Totem (38 keys)', layout: generateFallbackLayout(38) },
+  { id: 'planck', name: 'Planck / 40% Ortho (48 keys)', layout: generateFallbackLayout(48) },
+  { id: 'kyria', name: 'Kyria (50 keys)', layout: generateFallbackLayout(50) },
+  { id: 'lily58', name: 'Lily58 (58 keys)', layout: generateFallbackLayout(58) },
+  { id: 'sofle', name: 'Sofle (60 keys)', layout: generateFallbackLayout(60) },
+  { id: 'ansi60', name: '60% ANSI (61 keys)', layout: generateFallbackLayout(61) },
+  { id: 'glove80', name: 'Glove80 (80 keys)', layout: generateFallbackLayout(80) }
 ]
 
 export function loadPreset (presetId) {

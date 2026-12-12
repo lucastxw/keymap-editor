@@ -19,8 +19,17 @@ import Icon from './Common/Icon'
 import ExportModal from './export/ExportModal'
 import SettingsModal from './Settings/SettingsModal'
 import BuildStatusBadge from './Pickers/BuildStatusBadge'
+import RawCodeModal from './Common/RawCodeModal'
+import DeprecationsModal from './Common/DeprecationsModal'
+import CommitModal from './Common/CommitModal'
+import ConditionalLayersTab from './Tabs/ConditionalLayersTab'
+import CombosTab from './Tabs/CombosTab'
+import MacrosTab from './Tabs/MacrosTab'
+import BehaviorsTab from './Tabs/BehaviorsTab'
 import { generateKeymapDts, generateKeymapJson } from './zmk/generator'
 import { commitKeymapToRepo } from './zmk/githubAuth'
+import { writeKeymapToLocalHandle } from './zmk/localFs'
+import { detectDeprecations } from './zmk/parser'
 
 const THEME_STORAGE_KEY = 'keymap_editor_theme'
 
@@ -36,8 +45,13 @@ function App () {
   const [commitStatus, setCommitStatus] = useState(null)
   const [commitCount, setCommitCount] = useState(0)
   const [copied, setCopied] = useState(false)
+  const [activeTab, setActiveTab] = useState('layers')
+  const [refreshSignal, setRefreshSignal] = useState(0)
   const [exportModalOpen, setExportModalOpen] = useState(false)
   const [settingsModalOpen, setSettingsModalOpen] = useState(false)
+  const [codeModalOpen, setCodeModalOpen] = useState(false)
+  const [deprecationsModalOpen, setDeprecationsModalOpen] = useState(false)
+  const [commitModalOpen, setCommitModalOpen] = useState(false)
   const [settings, setSettings] = useState(() => loadSettings())
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_STORAGE_KEY) || 'system')
 
@@ -64,7 +78,7 @@ function App () {
     })
   }, [activeKeymap])
 
-  const handleCommitChanges = useCallback(async () => {
+  const handleCommitChanges = useCallback(async (commitMessage = 'Update keymap via ZMK Keymap Editor') => {
     if (source === 'github-auth' && sourceOther?.githubToken && sourceOther?.repo && sourceOther?.branch) {
       setSaving(true)
       setCommitStatus(null)
@@ -81,10 +95,12 @@ function App () {
           branch: sourceOther.branch,
           filePath: sourceOther.filePath,
           content,
+          message: commitMessage,
           token: sourceOther.githubToken
         })
         setKeymap(editingKeymap)
         setEditingKeymap(null)
+        setCommitModalOpen(false)
         if (!isJson) {
           setSourceOther(prev => ({ ...prev, rawDts: content }))
         }
@@ -109,10 +125,36 @@ function App () {
       await github.commitChanges(repository, branch, layout, editingKeymap)
       setKeymap(editingKeymap)
       setEditingKeymap(null)
+      setCommitModalOpen(false)
     } finally {
       setSaving(false)
     }
-  }, [source, layout, editingKeymap, sourceOther])
+  }, [source, layout, editingKeymap, sourceOther, settings.preferDisplayName])
+
+  const handleSaveToDisk = useCallback(async () => {
+    if (!sourceOther?.fileHandle || !layout || !activeKeymap) return
+    setSaving(true)
+    setCommitStatus(null)
+    try {
+      const isJson = sourceOther.fileName?.endsWith('.json')
+      const content = isJson
+        ? generateKeymapJson(layout, activeKeymap)
+        : generateKeymapDts(layout, activeKeymap, sourceOther.rawDts, {
+          preferDisplayName: settings.preferDisplayName
+        })
+      await writeKeymapToLocalHandle(sourceOther.fileHandle, content)
+      setKeymap(activeKeymap)
+      setEditingKeymap(null)
+      if (!isJson) {
+        setSourceOther(prev => ({ ...prev, rawDts: content }))
+      }
+      setCommitStatus({ type: 'success', text: `Saved ${sourceOther.fileName} to local folder.` })
+    } catch (err) {
+      setCommitStatus({ type: 'error', text: err.message || 'Failed to save file to disk.' })
+    } finally {
+      setSaving(false)
+    }
+  }, [sourceOther, layout, activeKeymap, settings.preferDisplayName])
 
   const handleKeyboardSelected = useCallback(event => {
     if (!event || typeof event !== 'object') return
@@ -191,6 +233,52 @@ function App () {
     setTheme(prev => (prev === 'system' ? 'light' : prev === 'light' ? 'dark' : 'system'))
   }, [])
 
+  const generatedDtsPreview = useMemo(() => {
+    if (!layout || !activeKeymap) return ''
+    return generateKeymapDts(layout, activeKeymap, sourceOther?.rawDts, {
+      preferDisplayName: settings.preferDisplayName
+    })
+  }, [layout, activeKeymap, sourceOther?.rawDts, settings.preferDisplayName])
+
+  const deprecations = useMemo(() => {
+    if (!activeKeymap) return []
+    return detectDeprecations(sourceOther?.rawDts || generatedDtsPreview, activeKeymap)
+  }, [sourceOther?.rawDts, generatedDtsPreview, activeKeymap])
+
+  const handleAutoFixDeprecation = useCallback(fixId => {
+    if (!activeKeymap) return
+    if (fixId === 'legacy-reset') {
+      const fixedLayers = activeKeymap.layers.map(layer =>
+        layer.map(b => (b?.value === '&reset' ? { ...b, value: '&sys_reset' } : b))
+      )
+      setEditingKeymap({ ...activeKeymap, layers: fixedLayers })
+      if (sourceOther?.rawDts) {
+        setSourceOther(prev => ({ ...prev, rawDts: prev.rawDts.replace(/&reset\b/g, '&sys_reset') }))
+      }
+    } else if (fixId === 'layer-label-prop') {
+      setSettings(prev => ({ ...prev, preferDisplayName: true }))
+      const fixedDts = generateKeymapDts(layout, activeKeymap, sourceOther?.rawDts, {
+        preferDisplayName: true
+      })
+      setSourceOther(prev => ({ ...prev, rawDts: fixedDts }))
+      setEditingKeymap({ ...activeKeymap })
+    } else if (fixId === 'bt-missing-index') {
+      const fixedLayers = activeKeymap.layers.map(layer =>
+        layer.map(b => {
+          if (
+            b?.value === '&bt' &&
+            (b.params?.[0]?.value === 'BT_SEL' || b.params?.[0]?.value === 'BT_DISC') &&
+            b.params.length < 2
+          ) {
+            return { ...b, params: [b.params[0], { value: '0', params: [] }] }
+          }
+          return b
+        })
+      )
+      setEditingKeymap({ ...activeKeymap, layers: fixedLayers })
+    }
+  }, [activeKeymap, sourceOther?.rawDts])
+
   const handleCloseExportModal = useCallback(() => setExportModalOpen(false), [])
   const handleCloseSettingsModal = useCallback(() => setSettingsModalOpen(false), [])
 
@@ -205,7 +293,10 @@ function App () {
               <h1>ZMK Keymap Editor</h1>
             </div>
             <span className="header-divider" aria-hidden="true" />
-            <KeyboardPicker onSelect={handleKeyboardSelected} />
+            <KeyboardPicker
+              onSelect={handleKeyboardSelected}
+              refreshSignal={refreshSignal}
+            />
           </div>
 
           <div className="app-toolbar-right">
@@ -218,6 +309,15 @@ function App () {
                 >
                   <Icon name="file-export" />
                   <span>Export</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setCodeModalOpen(true)}
+                  title="View or edit raw .keymap devicetree code"
+                >
+                  <Icon name="code" />
+                  <span>Code</span>
                 </button>
                 <button
                   type="button"
@@ -237,6 +337,40 @@ function App () {
                   <Icon name={copied ? 'check' : 'copy'} />
                   <span>{copied ? 'Copied!' : 'Copy'}</span>
                 </button>
+                {(source === 'github-public' || source === 'github-auth') && (
+                  <button
+                    type="button"
+                    className="btn btn-icon"
+                    onClick={() => setRefreshSignal(s => s + 1)}
+                    title="Refresh keymap from GitHub"
+                    aria-label="Refresh repository"
+                  >
+                    <Icon name="sync-alt" />
+                  </button>
+                )}
+                {deprecations.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ borderColor: '#d29922', color: '#d29922' }}
+                    onClick={() => setDeprecationsModalOpen(true)}
+                    title="View ZMK deprecation warnings"
+                  >
+                    <Icon name="exclamation-triangle" />
+                    <span>{deprecations.length}</span>
+                  </button>
+                )}
+                {source === 'filesystem' && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    disabled={!editingKeymap || saving}
+                    onClick={handleSaveToDisk}
+                  >
+                    <Icon name="save" />
+                    <span>{saving ? 'Saving' : 'Save to Disk'}</span>
+                  </button>
+                )}
                 {source === 'local' && (
                   <button
                     type="button"
@@ -251,9 +385,12 @@ function App () {
                   <button
                     type="button"
                     className="btn btn-primary"
-                    title="Commit keymap changes to GitHub repository"
+                    title="Review diff and commit keymap changes to GitHub repository"
                     disabled={!editingKeymap || saving}
-                    onClick={handleCommitChanges}
+                    onClick={() => {
+                      if (source === 'github-auth') setCommitModalOpen(true)
+                      else handleCommitChanges()
+                    }}
                   >
                     {saving ? 'Saving' : 'Commit Changes'}
                     {saving && <Spinner />}
@@ -294,6 +431,30 @@ function App () {
           </div>
         </header>
 
+        {layout && activeKeymap && (
+          <nav className="app-tabs" aria-label="Editor sections">
+            {[
+              { id: 'layers', label: 'Layers', count: activeKeymap.layers?.length || 0 },
+              { id: 'conditional-layers', label: 'Conditional Layers', count: activeKeymap.conditionalLayers?.length || 0 },
+              { id: 'combos', label: 'Combos', count: activeKeymap.combos?.length || 0 },
+              { id: 'macros', label: 'Macros', count: activeKeymap.macros?.length || 0 },
+              { id: 'behaviors', label: 'Behaviors', count: (activeKeymap.behaviors?.length || 0) + (activeKeymap.reconfigurations?.length || 0) }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={`app-tab ${activeTab === tab.id ? 'active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}
+              >
+                <span>{tab.label}</span>
+                <span className="app-tab-count">{tab.count}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+
         <main className="app-main">
           {commitStatus && (
             <div className={`status-banner ${commitStatus.type === 'error' ? 'error' : ''}`}>
@@ -305,14 +466,34 @@ function App () {
           )}
 
           <DefinitionsContext.Provider value={definitions}>
-            {layout && activeKeymap && (
+            {layout && activeKeymap && activeTab === 'layers' && (
               <Keyboard
                 layout={layout}
                 keymap={activeKeymap}
                 activeLayer={activeLayer}
                 onActiveLayerChange={setActiveLayer}
                 onUpdate={handleUpdateKeymap}
+                availableLayouts={sourceOther?.layoutNames || []}
+                activeLayoutName={sourceOther?.activeLayoutName || ''}
+                onSelectLayoutName={name => {
+                  const chosen = sourceOther?.layouts?.[name]
+                  if (!chosen) return
+                  setLayout(chosen)
+                  setSourceOther(prev => ({ ...prev, activeLayoutName: name }))
+                }}
               />
+            )}
+            {layout && activeKeymap && activeTab === 'conditional-layers' && (
+              <ConditionalLayersTab keymap={activeKeymap} onUpdate={handleUpdateKeymap} />
+            )}
+            {layout && activeKeymap && activeTab === 'combos' && (
+              <CombosTab layout={layout} keymap={activeKeymap} onUpdate={handleUpdateKeymap} />
+            )}
+            {layout && activeKeymap && activeTab === 'macros' && (
+              <MacrosTab keymap={activeKeymap} onUpdate={handleUpdateKeymap} />
+            )}
+            {layout && activeKeymap && activeTab === 'behaviors' && (
+              <BehaviorsTab layout={layout} keymap={activeKeymap} onUpdate={handleUpdateKeymap} />
             )}
           </DefinitionsContext.Provider>
         </main>
@@ -336,6 +517,38 @@ function App () {
             onThemeChange={setTheme}
             sources={exportSources}
             onClose={handleCloseSettingsModal}
+          />
+        )}
+
+        {codeModalOpen && layout && activeKeymap && (
+          <RawCodeModal
+            code={generatedDtsPreview}
+            onApplyCode={(parsedKeymap, newRawDts) => {
+              setEditingKeymap(parsedKeymap)
+              setSourceOther(prev => ({ ...prev, rawDts: newRawDts }))
+            }}
+            onClose={() => setCodeModalOpen(false)}
+          />
+        )}
+
+        {deprecationsModalOpen && (
+          <DeprecationsModal
+            warnings={deprecations}
+            onAutoFix={handleAutoFixDeprecation}
+            onClose={() => setDeprecationsModalOpen(false)}
+          />
+        )}
+
+        {commitModalOpen && sourceOther?.repo && (
+          <CommitModal
+            repo={sourceOther.repo}
+            branch={sourceOther.branch}
+            filePath={sourceOther.filePath}
+            beforeContent={sourceOther.rawDts || ''}
+            afterContent={generatedDtsPreview}
+            saving={saving}
+            onConfirm={msg => handleCommitChanges(msg)}
+            onClose={() => setCommitModalOpen(false)}
           />
         )}
       </Loader>

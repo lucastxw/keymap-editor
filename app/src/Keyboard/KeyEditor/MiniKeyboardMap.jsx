@@ -4,8 +4,16 @@ import { useMemo } from 'react'
 import { getComputedParams } from '../../key-units'
 import { computeLayoutBounds } from '../../export/layerRenderer'
 
-export default function MiniKeyboardMap ({ layout, activeKeyIndex }) {
+export default function MiniKeyboardMap ({
+  layout,
+  activeKeyIndex = -1,
+  selectedIndices = [],
+  interactive = false,
+  onToggleKey,
+  height = 44
+}) {
   const bounds = useMemo(() => computeLayoutBounds(layout), [layout])
+  const selectedSet = useMemo(() => new Set(selectedIndices || []), [selectedIndices])
 
   if (!layout?.length || bounds.width <= 0 || bounds.height <= 0) {
     return null
@@ -16,7 +24,7 @@ export default function MiniKeyboardMap ({ layout, activeKeyIndex }) {
   const vbY = bounds.minY - padding
   const vbW = bounds.width + padding * 2
   const vbH = bounds.height + padding * 2
-  const targetHeight = 44
+  const targetHeight = height
   const targetWidth = Math.max(80, Math.round((vbW / vbH) * targetHeight))
 
   return (
@@ -24,8 +32,9 @@ export default function MiniKeyboardMap ({ layout, activeKeyIndex }) {
       width={targetWidth}
       height={targetHeight}
       viewBox={`${vbX} ${vbY} ${vbW} ${vbH}`}
-      aria-hidden="true"
-      style={{ display: 'block', flexShrink: 0 }}
+      aria-hidden={interactive ? undefined : 'true'}
+      role={interactive ? 'group' : undefined}
+      style={{ display: 'block', flexShrink: 0, maxWidth: '100%', height: 'auto' }}
     >
       {layout.map((key, i) => {
         const { x, y, u, h, rx, ry, a } = getComputedParams(
@@ -33,13 +42,20 @@ export default function MiniKeyboardMap ({ layout, activeKeyIndex }) {
           { u: key.u || key.w || 1, h: key.h || 1 },
           { x: key.rx, y: key.ry, a: key.r }
         )
-        const isSelected = i === activeKeyIndex
+        const isActive = i === activeKeyIndex
+        const isSelected = isActive || selectedSet.has(i)
         const transform = a
           ? `translate(${x}, ${y}) rotate(${a} ${rx} ${ry})`
           : `translate(${x}, ${y})`
 
         return (
-          <g key={i} transform={transform}>
+          <g
+            key={i}
+            transform={transform}
+            onClick={interactive && onToggleKey ? () => onToggleKey(i) : undefined}
+            style={interactive ? { cursor: 'pointer' } : undefined}
+          >
+            {interactive && <title>{`Key #${i}`}</title>}
             <rect
               x={2}
               y={2}
@@ -48,8 +64,8 @@ export default function MiniKeyboardMap ({ layout, activeKeyIndex }) {
               rx={8}
               ry={8}
               fill={isSelected ? 'var(--selection)' : 'var(--bg-subtle)'}
-              stroke={isSelected ? 'var(--selection)' : 'var(--border-keycap)'}
-              strokeWidth={isSelected ? 4 : 2}
+              stroke={isActive ? '#ffffff' : isSelected ? 'var(--selection)' : 'var(--border-keycap)'}
+              strokeWidth={isActive ? 5 : isSelected ? 4 : 2}
             />
           </g>
         )
@@ -60,5 +76,9 @@ export default function MiniKeyboardMap ({ layout, activeKeyIndex }) {
 
 MiniKeyboardMap.propTypes = {
   layout: PropTypes.array.isRequired,
-  activeKeyIndex: PropTypes.number.isRequired
+  activeKeyIndex: PropTypes.number,
+  selectedIndices: PropTypes.arrayOf(PropTypes.number),
+  interactive: PropTypes.bool,
+  onToggleKey: PropTypes.func,
+  height: PropTypes.number
 }

@@ -9,8 +9,13 @@ import Selector from '../Common/Selector'
 import Icon from '../Common/Icon'
 import GithubPicker from './Github/Picker'
 import Modal from '../Common/Modal'
-import { DEMO_PRESETS, loadPreset } from '../zmk/presets'
+import { DEMO_PRESETS, KEYBOARD_LAYOUT_PRESETS, loadPreset } from '../zmk/presets'
 import { fetchPublicRepoInfo, fetchPublicRepoKeymap } from '../zmk/githubPublic'
+import {
+  isFileSystemAccessSupported,
+  loadKeymapFromLocalFiles,
+  openLocalConfigFolder
+} from '../zmk/localFs'
 import {
   beginOAuthLogin,
   checkOAuthAvailable,
@@ -33,6 +38,7 @@ const sourceChoices = compact([
   { id: 'github-auth', name: 'My GitHub (Private & Public)' },
   { id: 'github-public', name: 'GitHub Repo (Public URL)' },
   { id: 'file', name: 'Local Files (.keymap / .json)' },
+  isFileSystemAccessSupported() ? { id: 'filesystem', name: 'Local Folder (File System)' } : null,
   { id: 'clipboard', name: 'Paste .keymap' },
   config.enableLocal ? { id: 'local', name: 'Local Server' } : null,
   config.enableGitHub && config.apiBaseUrl ? { id: 'github', name: 'GitHub App' } : null
@@ -57,7 +63,7 @@ const inputStyle = {
 const PUBLIC_REPO_KEY = 'keymap_editor_public_repo'
 const PUBLIC_BRANCH_KEY = 'keymap_editor_public_branch'
 
-function KeyboardPicker ({ onSelect }) {
+function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
   const [source, setSource] = useState(defaultSource)
   const [presetId, setPresetId] = useState(DEMO_PRESETS[0].id)
 
@@ -65,6 +71,8 @@ function KeyboardPicker ({ onSelect }) {
   const [repoInput, setRepoInput] = useState(() => localStorage.getItem(PUBLIC_REPO_KEY) || '')
   const [branches, setBranches] = useState([])
   const [selectedBranch, setSelectedBranch] = useState(() => localStorage.getItem(PUBLIC_BRANCH_KEY) || '')
+  const [publicKeymapFiles, setPublicKeymapFiles] = useState([])
+  const [selectedPublicKeymap, setSelectedPublicKeymap] = useState('')
   const [loadingRepo, setLoadingRepo] = useState(false)
   const [repoError, setRepoError] = useState(null)
 
@@ -77,18 +85,24 @@ function KeyboardPicker ({ onSelect }) {
   const [authRepo, setAuthRepo] = useState(() => localStorage.getItem('keymap_editor_auth_repo') || '')
   const [authBranches, setAuthBranches] = useState([])
   const [authBranch, setAuthBranch] = useState('')
+  const [authKeymapFiles, setAuthKeymapFiles] = useState([])
+  const [selectedAuthKeymap, setSelectedAuthKeymap] = useState('')
   const [authLoading, setAuthLoading] = useState(false)
   const [authError, setAuthError] = useState(null)
   const [patModalOpen, setPatModalOpen] = useState(false)
   const [patInput, setPatInput] = useState('')
 
-  // File / Paste state
+  // File / Paste / File System state
   const [pasteModalOpen, setPasteModalOpen] = useState(false)
+  const [pastePresetId, setPastePresetId] = useState('auto')
   const [pasteDts, setPasteDts] = useState('')
   const [pasteLayoutText, setPasteLayoutText] = useState('')
   const [pasteError, setPasteError] = useState(null)
   const [uploadedLayout, setUploadedLayout] = useState(null)
   const [fileError, setFileError] = useState(null)
+  const [fsState, setFsState] = useState(null)
+  const [fsSelectedPath, setFsSelectedPath] = useState('')
+  const [fsError, setFsError] = useState(null)
 
   const emitSelection = useCallback((src, payload) => {
     const { layout, keymap, ...rest } = payload
@@ -198,12 +212,14 @@ function KeyboardPicker ({ onSelect }) {
     }
   }, [source, ghToken, authRepo, userRepos])
 
-  const loadAuthenticatedRepoKeymap = useCallback(async (repoFullName, branchName) => {
+  const loadAuthenticatedRepoKeymap = useCallback(async (repoFullName, branchName, preferredFile = '') => {
     if (!ghToken || !repoFullName || !branchName) return
     setAuthLoading(true)
     setAuthError(null)
     try {
-      const loaded = await fetchPublicRepoKeymap(repoFullName, branchName, ghToken)
+      const loaded = await fetchPublicRepoKeymap(repoFullName, branchName, ghToken, preferredFile)
+      setAuthKeymapFiles(loaded.availableKeymapFiles || [])
+      setSelectedAuthKeymap(loaded.fileName || '')
       emitSelection('github-auth', {
         ...loaded,
         githubToken: ghToken
@@ -252,7 +268,7 @@ function KeyboardPicker ({ onSelect }) {
     setAuthError(null)
   }, [])
 
-  const handleLoadPublicRepo = useCallback(async (branchOverride, targetRepo = repoInput) => {
+  const handleLoadPublicRepo = useCallback(async (branchOverride, targetRepo = repoInput, preferredFile = '') => {
     const trimmedRepo = targetRepo.trim()
     if (!trimmedRepo) return
 
@@ -267,7 +283,9 @@ function KeyboardPicker ({ onSelect }) {
       }
       setSelectedBranch(branchToUse)
 
-      const loaded = await fetchPublicRepoKeymap(trimmedRepo, branchToUse)
+      const loaded = await fetchPublicRepoKeymap(trimmedRepo, branchToUse, undefined, preferredFile)
+      setPublicKeymapFiles(loaded.availableKeymapFiles || [])
+      setSelectedPublicKeymap(loaded.fileName || '')
       localStorage.setItem(PUBLIC_REPO_KEY, loaded.repo || trimmedRepo)
       localStorage.setItem(PUBLIC_BRANCH_KEY, branchToUse)
       emitSelection('github-public', loaded)
@@ -277,6 +295,16 @@ function KeyboardPicker ({ onSelect }) {
       setLoadingRepo(false)
     }
   }, [repoInput, emitSelection])
+
+  // Support external Refresh trigger from App toolbar
+  useEffect(() => {
+    if (!refreshSignal) return
+    if (source === 'github-auth' && authRepo && authBranch) {
+      loadAuthenticatedRepoKeymap(authRepo, authBranch, selectedAuthKeymap)
+    } else if (source === 'github-public' && repoInput.trim()) {
+      handleLoadPublicRepo(selectedBranch || undefined, repoInput, selectedPublicKeymap)
+    }
+  }, [refreshSignal]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-restore last loaded public repo on mount or when switching back to github-public
   useEffect(() => {
@@ -359,6 +387,9 @@ function KeyboardPicker ({ onSelect }) {
       let layoutWarning = null
       if (pasteLayoutText.trim()) {
         layout = parseLayoutJson(JSON.parse(pasteLayoutText))
+      } else if (pastePresetId !== 'auto') {
+        const preset = KEYBOARD_LAYOUT_PRESETS.find(p => p.id === pastePresetId)
+        layout = preset ? preset.layout : generateFallbackLayout(keymap.layers[0]?.length || 0)
       } else {
         layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
         layoutWarning = 'No layout JSON provided; showing auto-generated grid layout.'
@@ -376,7 +407,23 @@ function KeyboardPicker ({ onSelect }) {
     } catch (err) {
       setPasteError(err.message)
     }
-  }, [pasteDts, pasteLayoutText, emitSelection])
+  }, [pasteDts, pasteLayoutText, pastePresetId, emitSelection])
+
+  const handleOpenFolder = useCallback(async () => {
+    setFsError(null)
+    try {
+      const opened = await openLocalConfigFolder()
+      setFsState(opened)
+      const firstFile = opened.keymapFiles[0]
+      setFsSelectedPath(firstFile.path)
+      const loaded = await loadKeymapFromLocalFiles(opened.allFiles, firstFile)
+      emitSelection('filesystem', loaded)
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        setFsError(err.message || 'Failed to open local folder.')
+      }
+    }
+  }, [emitSelection])
 
   return (
     <div className="source-panel">
@@ -457,6 +504,19 @@ function KeyboardPicker ({ onSelect }) {
                 />
               )}
 
+              {authKeymapFiles.length > 1 && (
+                <Selector
+                  id="auth-keymap-select"
+                  label="Keymap"
+                  value={selectedAuthKeymap}
+                  choices={authKeymapFiles.map(f => ({ id: f, name: f }))}
+                  onUpdate={file => {
+                    setSelectedAuthKeymap(file)
+                    loadAuthenticatedRepoKeymap(authRepo, authBranch, file)
+                  }}
+                />
+              )}
+
               <button
                 type="button"
                 className="btn"
@@ -515,6 +575,18 @@ function KeyboardPicker ({ onSelect }) {
               }}
             />
           )}
+          {publicKeymapFiles.length > 1 && (
+            <Selector
+              id="public-keymap-select"
+              label="Keymap"
+              value={selectedPublicKeymap}
+              choices={publicKeymapFiles.map(f => ({ id: f, name: f }))}
+              onUpdate={file => {
+                setSelectedPublicKeymap(file)
+                handleLoadPublicRepo(selectedBranch || undefined, repoInput, file)
+              }}
+            />
+          )}
           <button
             type="button"
             className="btn btn-primary"
@@ -551,6 +623,38 @@ function KeyboardPicker ({ onSelect }) {
           </label>
           {fileError && (
             <span style={{ color: '#d9534f', fontSize: '0.82rem' }}>{fileError}</span>
+          )}
+        </>
+      )}
+
+      {source === 'filesystem' && (
+        <>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={handleOpenFolder}
+          >
+            <Icon name="folder-open" />
+            <span>{fsState ? 'Switch Folder' : 'Open Config Folder'}</span>
+          </button>
+          {fsState?.keymapFiles?.length > 1 && (
+            <Selector
+              id="fs-keymap-select"
+              label="Keymap"
+              value={fsSelectedPath}
+              choices={fsState.keymapFiles.map(f => ({ id: f.path, name: f.path }))}
+              onUpdate={async path => {
+                setFsSelectedPath(path)
+                const found = fsState.keymapFiles.find(f => f.path === path)
+                if (found) {
+                  const loaded = await loadKeymapFromLocalFiles(fsState.allFiles, found)
+                  emitSelection('filesystem', loaded)
+                }
+              }}
+            />
+          )}
+          {fsError && (
+            <span style={{ color: '#d9534f', fontSize: '0.82rem' }}>{fsError}</span>
           )}
         </>
       )}
@@ -620,6 +724,19 @@ function KeyboardPicker ({ onSelect }) {
               Paste ZMK Keymap
             </h2>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.85rem', fontWeight: 600 }}>
+              Keyboard Physical Layout Preset
+              <select
+                style={inputStyle}
+                value={pastePresetId}
+                onChange={e => setPastePresetId(e.target.value)}
+              >
+                <option value="auto">Auto-detect grid (or use pasted JSON below)</option>
+                {KEYBOARD_LAYOUT_PRESETS.map(p => (
+                  <option key={p.id} value={p.id}>{p.name}</option>
+                ))}
+              </select>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '0.85rem', fontWeight: 600 }}>
               .keymap (devicetree) or keymap.json
               <textarea
                 rows={8}
@@ -658,7 +775,8 @@ function KeyboardPicker ({ onSelect }) {
 }
 
 KeyboardPicker.propTypes = {
-  onSelect: PropTypes.func.isRequired
+  onSelect: PropTypes.func.isRequired,
+  refreshSignal: PropTypes.number
 }
 
 export default KeyboardPicker

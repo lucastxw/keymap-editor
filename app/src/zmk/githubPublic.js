@@ -3,7 +3,7 @@ import {
   generateFallbackLayout,
   parseKeymapDts,
   parseKeymapJson,
-  parseLayoutJson
+  parseLayoutJsonAll
 } from './parser'
 
 const GITHUB_API = 'https://api.github.com'
@@ -61,7 +61,7 @@ async function fetchGitHubFileText (file, token) {
   return res.data
 }
 
-export async function fetchPublicRepoKeymap (repoInput, branch, token) {
+export async function fetchPublicRepoKeymap (repoInput, branch, token, preferredFileName = '') {
   const repo = parseRepoInput(repoInput)
   const refQuery = branch ? `?ref=${encodeURIComponent(branch)}` : ''
   const headers = buildGitHubHeaders(token)
@@ -75,7 +75,12 @@ export async function fetchPublicRepoKeymap (repoInput, branch, token) {
     throw new Error(`No config/ directory found in ${repo}.`)
   }
 
+  const availableKeymapFiles = configFiles
+    .filter(f => f.type === 'file' && (f.name.endsWith('.keymap') || f.name === 'keymap.json'))
+    .map(f => f.name)
+
   const keymapFile =
+    (preferredFileName && configFiles.find(f => f.type === 'file' && f.name === preferredFileName)) ||
     configFiles.find(f => f.type === 'file' && f.name.endsWith('.keymap')) ||
     configFiles.find(f => f.type === 'file' && f.name === 'keymap.json')
 
@@ -102,11 +107,18 @@ export async function fetchPublicRepoKeymap (repoInput, branch, token) {
   }
 
   let layout
+  let layouts = {}
+  let layoutNames = []
+  let activeLayoutName = 'default'
   let layoutWarning = null
   if (layoutFile) {
     try {
       const layoutText = await fetchGitHubFileText(layoutFile, token)
-      layout = parseLayoutJson(JSON.parse(layoutText))
+      const parsedLayouts = parseLayoutJsonAll(JSON.parse(layoutText))
+      layouts = parsedLayouts.layouts
+      layoutNames = parsedLayouts.layoutNames
+      activeLayoutName = parsedLayouts.defaultLayoutName
+      layout = layouts[activeLayoutName]
     } catch (err) {
       layoutWarning = `Could not parse ${layoutFile.name} (${err.message}); using auto-generated grid layout.`
       layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
@@ -120,9 +132,13 @@ export async function fetchPublicRepoKeymap (repoInput, branch, token) {
     keyboardName: `${repo} (${baseName})`,
     fileName: keymapFile.name,
     filePath: keymapFile.path,
+    availableKeymapFiles,
     repo,
     branch,
     layout,
+    layouts,
+    layoutNames,
+    activeLayoutName,
     keymap,
     rawDts,
     layoutWarning

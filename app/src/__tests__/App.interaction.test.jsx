@@ -231,4 +231,53 @@ describe('App interactive UI flows', () => {
       expect(screen.queryByLabelText('GitHub Token')).not.toBeInTheDocument()
     })
   })
+
+  it('switches across all 5 ZMK editor tabs and supports Smart Keypress Search + Layer actions', async () => {
+    render(<App />)
+    expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    // Switch through Conditional Layers, Combos, Macros, Behaviors tabs
+    fireEvent.click(screen.getByRole('tab', { name: /Conditional Layers/i }))
+    expect(screen.getByRole('heading', { name: 'Conditional Layers' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Combos/i }))
+    expect(screen.getByRole('heading', { name: 'Combos' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Macros/i }))
+    expect(screen.getByRole('heading', { name: 'Macros' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Behaviors/i }))
+    expect(screen.getByRole('heading', { name: 'Custom Behaviors' })).toBeInTheDocument()
+
+    // Back to Layers
+    fireEvent.click(screen.getByRole('tab', { name: /^Layers/i }))
+    expect(screen.getByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    // Smart Keypress Search: click Q, type 'e' -> Direct key E pinned at top -> press Enter -> Apply
+    const qKey = screen.getAllByText('Q').find(el => el.tagName === 'SPAN')
+    fireEvent.click(qKey)
+    const searchInput = await screen.findByLabelText('Search keycodes')
+    fireEvent.change(searchInput, { target: { value: 'e' } })
+    await flushMicrotasks()
+    expect(screen.getByText('Direct key')).toBeInTheDocument()
+    fireEvent.keyDown(searchInput, { key: 'Enter' })
+    await flushMicrotasks()
+    expect(screen.getByText('&kp E')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Capture Key/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    await waitFor(() => {
+      expect(screen.queryByText(/Edit Key #2/i)).not.toBeInTheDocument()
+    })
+
+    // Open Layer actions menu and duplicate layer
+    fireEvent.click(screen.getByRole('button', { name: 'Layer actions menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate layer' }))
+    await flushMicrotasks()
+    expect(screen.getByText('Base Copy', { selector: 'h2' })).toBeInTheDocument()
+
+    // Open Raw Code modal
+    fireEvent.click(screen.getByRole('button', { name: 'Code' }))
+    expect(await screen.findByText(/ZMK Devicetree Code/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  })
 })

@@ -10,6 +10,7 @@ import { SettingsContext } from '../../providers'
 import { formatBindingDisplay } from '../../export/layerRenderer'
 import { encodeKeyBinding } from '../../zmk/parser'
 import MiniKeyboardMap from './MiniKeyboardMap'
+import { keyboardEventToZmkKeycode, queryToExactZmkKeycode } from './keyboardCapture'
 import {
   HYPER_MODS,
   MEH_MODS,
@@ -50,14 +51,16 @@ function matchesCategory (item, category) {
 }
 
 export default function KeyBindingModal ({
-  layout,
-  keyIndex,
-  layerName,
+  layout = null,
+  keyIndex = null,
+  layerName = '',
+  title = '',
   binding,
   sources,
   behaviours,
+  extraBehaviors = [],
   keycodes,
-  availableLayers,
+  availableLayers = [],
   onApply,
   onClose
 }) {
@@ -65,7 +68,20 @@ export default function KeyBindingModal ({
   const initialRef = useRef(cloneDeep(binding))
   const [draft, setDraft] = useState(() => cloneDeep(binding))
 
-  const currentBehaviour = sources.behaviours?.[draft.value] || {
+  const allBehaviors = useMemo(
+    () => (extraBehaviors.length > 0 ? [...extraBehaviors, ...behaviours] : behaviours),
+    [extraBehaviors, behaviours]
+  )
+  const behaviorsByCode = useMemo(() => {
+    if (!extraBehaviors.length) return sources.behaviours
+    const map = { ...(sources.behaviours || {}) }
+    for (const b of extraBehaviors) {
+      map[b.code] = b
+    }
+    return map
+  }, [sources.behaviours, extraBehaviors])
+
+  const currentBehaviour = behaviorsByCode?.[draft.value] || {
     code: draft.value,
     name: draft.value,
     params: (draft.params || []).map(() => 'raw'),
@@ -86,6 +102,7 @@ export default function KeyBindingModal ({
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
   const [highlighted, setHighlighted] = useState(0)
+  const [capturing, setCapturing] = useState(false)
   const searchRef = useRef(null)
 
   const activeParamType = activeSlot === 'behaviour' ? 'behaviour' : behaviourParams[activeSlot]
@@ -93,6 +110,7 @@ export default function KeyBindingModal ({
   useEffect(() => {
     setQuery('')
     setHighlighted(0)
+    setCapturing(false)
     if (searchRef.current) {
       searchRef.current.focus()
     }
@@ -119,7 +137,7 @@ export default function KeyBindingModal ({
 
   const rawChoices = useMemo(() => {
     if (activeSlot === 'behaviour') {
-      return behaviours.map(b => ({
+      return allBehaviors.map(b => ({
         code: b.code,
         description: b.name || '',
         meta: b.params?.length ? `${b.params.length} param${b.params.length > 1 ? 's' : ''}` : 'no params'
@@ -174,23 +192,40 @@ export default function KeyBindingModal ({
     if (!trimmed) {
       return rawChoices.slice(0, 120)
     }
+
     const results = fuzzysort.go(trimmed, rawChoices, {
       keys: ['code', 'description'],
       limit: 60
     })
-    return results.map(r => r.obj)
-  }, [rawChoices, query])
+    const list = results.map(r => r.obj)
+
+    // Smart Search: if typing a single key (e.g. 'e', '1', ';') or exact keycode,
+    // pin that exact keycode at index 0 so pressing Enter immediately selects it.
+    if (activeSlot !== 'behaviour' && (activeParamType === 'code' || activeParamType === 'mod')) {
+      const exactFromChar = queryToExactZmkKeycode(trimmed)
+      const upper = trimmed.toUpperCase()
+      const directTarget = rawChoices.find(c =>
+        (exactFromChar && c.code === exactFromChar) || c.code.toUpperCase() === upper
+      )
+      if (directTarget) {
+        const rest = list.filter(c => c.code !== directTarget.code)
+        return [{ ...directTarget, isDirectMatch: true }, ...rest]
+      }
+    }
+
+    return list
+  }, [rawChoices, query, activeSlot, activeParamType])
 
   const handleSelectBehavior = useCallback(behCode => {
-    const nextDraft = buildDefaultBindingForBehavior(behCode, draft, sources.behaviours)
+    const nextDraft = buildDefaultBindingForBehavior(behCode, draft, behaviorsByCode)
     setDraft(nextDraft)
-    const nextBeh = sources.behaviours?.[behCode]
+    const nextBeh = behaviorsByCode?.[behCode]
     if (nextBeh?.params?.length > 0) {
       setActiveSlot(0)
     } else {
       setActiveSlot('behaviour')
     }
-  }, [draft, sources.behaviours])
+  }, [draft, behaviorsByCode])
 
   const handleSelectParamChoice = useCallback(choiceCode => {
     if (activeSlot === 'behaviour') {
@@ -268,6 +303,58 @@ export default function KeyBindingModal ({
     }
   }, [draft, onApply])
 
+  // Capture physical keypress directly into active 'code' or 'mod' parameter
+  useEffect(() => {
+    if (!capturing) return undefined
+
+    const onKeyDown = e => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') {
+        setCapturing(false)
+        return
+      }
+      const mapped = keyboardEventToZmkKeycode(e)
+      if (!mapped) return
+      if (mapped.isModifierOnly && activeParamType !== 'mod') return
+
+      const nextParams = [...(draft.params || [])]
+      if (activeParamType === 'code') {
+        nextParams[activeSlot] = wrapWithModifiers({ value: mapped.code, params: [] }, mapped.mods)
+      } else {
+        nextParams[activeSlot] = { value: mapped.code, params: [] }
+      }
+      setDraft({ ...draft, params: nextParams })
+      setCapturing(false)
+
+      const updatedParamsSchema = getBehaviourParams(nextParams, currentBehaviour)
+      if (activeSlot + 1 < updatedParamsSchema.length) {
+        setActiveSlot(activeSlot + 1)
+      }
+    }
+
+    const onKeyUp = e => {
+      const mapped = keyboardEventToZmkKeycode(e)
+      if (!mapped?.isModifierOnly) return
+      e.preventDefault()
+      e.stopPropagation()
+
+      const nextParams = [...(draft.params || [])]
+      nextParams[activeSlot] = activeParamType === 'code'
+        ? wrapWithModifiers({ value: mapped.code, params: [] }, [])
+        : { value: mapped.code, params: [] }
+      setDraft({ ...draft, params: nextParams })
+      setCapturing(false)
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keyup', onKeyUp, true)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+    }
+  }, [capturing, activeSlot, activeParamType, draft, currentBehaviour])
+
   const currentSelectedCode = useMemo(() => {
     if (activeSlot === 'behaviour') return draft.value
     if (activeParamType === 'code') return String(activeCodeUnwrapped.baseNode.value ?? '')
@@ -283,12 +370,16 @@ export default function KeyBindingModal ({
         {/* Top Context Header */}
         <div className={styles.header}>
           <div className={styles['header-left']}>
-            <MiniKeyboardMap layout={layout} activeKeyIndex={keyIndex} />
+            {layout && keyIndex !== null && (
+              <MiniKeyboardMap layout={layout} activeKeyIndex={keyIndex} />
+            )}
             <div className={styles['header-title-wrap']}>
               <h2 id="key-editor-title" className={styles['header-title']}>
-                Edit Key #{keyIndex + 1}
+                {title || (keyIndex !== null ? `Edit Key #${keyIndex + 1}` : 'Edit Binding')}
               </h2>
-              <span className={styles['header-sub']}>Layer: {layerName}</span>
+              {layerName && (
+                <span className={styles['header-sub']}>Layer: {layerName}</span>
+              )}
             </div>
           </div>
 
@@ -448,30 +539,44 @@ export default function KeyBindingModal ({
             )}
 
             {activeParamType !== 'layer' && (
-              <div className={styles['search-wrap']}>
-                <Icon name="search" className={styles['search-icon']} />
-                <input
-                  ref={searchRef}
-                  type="text"
-                  className={styles['search-input']}
-                  aria-label={activeSlot === 'behaviour' ? 'Search behaviors' : 'Search keycodes'}
-                  placeholder={activeSlot === 'behaviour' ? 'Search behaviors...' : 'Search keycodes or descriptions...'}
-                  value={query}
-                  onChange={e => {
-                    setQuery(e.target.value)
-                    setHighlighted(0)
-                  }}
-                  onKeyDown={handleSearchKeyDown}
-                  autoFocus
-                />
-                {query && (
+              <div className={styles['search-row']}>
+                <div className={styles['search-wrap']}>
+                  <Icon name="search" className={styles['search-icon']} />
+                  <input
+                    ref={searchRef}
+                    type="text"
+                    className={styles['search-input']}
+                    aria-label={activeSlot === 'behaviour' ? 'Search behaviors' : 'Search keycodes'}
+                    placeholder={activeSlot === 'behaviour' ? 'Search behaviors...' : 'Type a key or search keycodes...'}
+                    value={query}
+                    onChange={e => {
+                      setQuery(e.target.value)
+                      setHighlighted(0)
+                    }}
+                    onKeyDown={handleSearchKeyDown}
+                    autoFocus
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      className={styles['search-clear']}
+                      aria-label="Clear search"
+                      onClick={() => setQuery('')}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+                {(activeParamType === 'code' || activeParamType === 'mod') && (
                   <button
                     type="button"
-                    className={styles['search-clear']}
-                    aria-label="Clear search"
-                    onClick={() => setQuery('')}
+                    aria-pressed={capturing}
+                    className={`${styles['capture-btn']} ${capturing ? styles.active : ''}`}
+                    onClick={() => setCapturing(c => !c)}
+                    title="Press any key on your physical keyboard to assign it"
                   >
-                    ×
+                    <Icon name="keyboard" />
+                    <span>{capturing ? 'Press a key…' : 'Capture Key'}</span>
                   </button>
                 )}
               </div>
@@ -502,9 +607,11 @@ export default function KeyBindingModal ({
                           )}
                         </span>
                       </span>
-                      {choice.meta && (
+                      {choice.isDirectMatch ? (
+                        <span className={styles['direct-badge']}>Direct key</span>
+                      ) : choice.meta ? (
                         <span className={styles['result-meta']}>{choice.meta}</span>
-                      )}
+                      ) : null}
                     </button>
                   </li>
                 )
@@ -552,14 +659,16 @@ export default function KeyBindingModal ({
 }
 
 KeyBindingModal.propTypes = {
-  layout: PropTypes.array.isRequired,
-  keyIndex: PropTypes.number.isRequired,
-  layerName: PropTypes.string.isRequired,
+  layout: PropTypes.array,
+  keyIndex: PropTypes.number,
+  layerName: PropTypes.string,
+  title: PropTypes.string,
   binding: PropTypes.object.isRequired,
   sources: PropTypes.object.isRequired,
   behaviours: PropTypes.array.isRequired,
+  extraBehaviors: PropTypes.array,
   keycodes: PropTypes.array.isRequired,
-  availableLayers: PropTypes.array.isRequired,
+  availableLayers: PropTypes.array,
   onApply: PropTypes.func.isRequired,
   onClose: PropTypes.func.isRequired
 }

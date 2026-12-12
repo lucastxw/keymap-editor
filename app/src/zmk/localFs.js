@@ -1,0 +1,103 @@
+import {
+  generateFallbackLayout,
+  parseKeymapDts,
+  parseKeymapJson,
+  parseLayoutJsonAll
+} from './parser'
+
+export function isFileSystemAccessSupported () {
+  return typeof window !== 'undefined' && typeof window.showDirectoryPicker === 'function'
+}
+
+async function collectFilesFromDir (dirHandle, prefix = '') {
+  const results = []
+  for await (const [name, handle] of dirHandle.entries()) {
+    const path = prefix ? `${prefix}/${name}` : name
+    if (handle.kind === 'file') {
+      results.push({ name, path, handle })
+    } else if (handle.kind === 'directory' && (name === 'config' || prefix === '')) {
+      const nested = await collectFilesFromDir(handle, path)
+      results.push(...nested)
+    }
+  }
+  return results
+}
+
+export async function openLocalConfigFolder () {
+  if (!isFileSystemAccessSupported()) {
+    throw new Error('Your browser does not support the File System Access API. Try Chromium/Edge or use Local Files.')
+  }
+
+  const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' })
+  const allFiles = await collectFilesFromDir(dirHandle)
+  const keymapFiles = allFiles.filter(f => f.name.endsWith('.keymap') || f.name === 'keymap.json')
+
+  if (keymapFiles.length === 0) {
+    throw new Error('No .keymap or keymap.json files found in the selected folder.')
+  }
+
+  return { dirHandle, allFiles, keymapFiles }
+}
+
+export async function loadKeymapFromLocalFiles (allFiles, targetFile) {
+  const keymapFileObj = await targetFile.handle.getFile()
+  const keymapText = await keymapFileObj.text()
+
+  let keymap
+  let rawDts = null
+  if (targetFile.name.endsWith('.keymap')) {
+    const parsed = parseKeymapDts(keymapText)
+    keymap = parsed.keymap
+    rawDts = parsed.rawDts
+  } else {
+    keymap = parseKeymapJson(JSON.parse(keymapText))
+  }
+
+  const baseName = targetFile.name.replace(/\.(keymap|json)$/, '')
+  const layoutEntry =
+    allFiles.find(f => f.name === `${baseName}.json`) ||
+    allFiles.find(f => f.name === 'info.json') ||
+    allFiles.find(f => f.name.endsWith('.json') && f.name !== 'keymap.json')
+
+  let layout
+  let layouts = {}
+  let layoutNames = []
+  let activeLayoutName = 'default'
+  let layoutWarning = null
+
+  if (layoutEntry) {
+    try {
+      const layoutFile = await layoutEntry.handle.getFile()
+      const parsedLayouts = parseLayoutJsonAll(JSON.parse(await layoutFile.text()))
+      layouts = parsedLayouts.layouts
+      layoutNames = parsedLayouts.layoutNames
+      activeLayoutName = parsedLayouts.defaultLayoutName
+      layout = layouts[activeLayoutName]
+    } catch (err) {
+      layoutWarning = `Could not parse ${layoutEntry.name} (${err.message}); using auto-generated grid layout.`
+      layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
+    }
+  } else {
+    layoutWarning = `No info.json or ${baseName}.json found; using auto-generated grid layout.`
+    layout = generateFallbackLayout(keymap.layers[0]?.length || 0)
+  }
+
+  return {
+    keyboardName: targetFile.path,
+    fileName: targetFile.name,
+    fileHandle: targetFile.handle,
+    layout,
+    layouts,
+    layoutNames,
+    activeLayoutName,
+    keymap,
+    rawDts,
+    layoutWarning
+  }
+}
+
+export async function writeKeymapToLocalHandle (fileHandle, content) {
+  const writable = await fileHandle.createWritable()
+  await writable.write(content)
+  await writable.close()
+}

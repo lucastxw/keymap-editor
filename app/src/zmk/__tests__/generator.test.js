@@ -68,4 +68,68 @@ describe('generateKeymapDts', () => {
     expect(updated).toContain('#include <dt-bindings/zmk/pointing.h>')
     expect(updated).toContain('&mmv MOVE_UP')
   })
+
+  it('emits combos, conditional_layers, behaviors, macros, sensors, and reserved slots when dirty', () => {
+    const keymap = {
+      layer_names: ['Base', 'Nav'],
+      layer_node_names: ['base', 'nav'],
+      layers: [
+        [
+          { value: '&kp', params: [{ value: 'A', params: [] }] },
+          { value: '&kp', params: [{ value: 'B', params: [] }] },
+          { value: '&mo', params: [{ value: '1', params: [] }] }
+        ],
+        [
+          { value: '&trans', params: [] },
+          { value: '&trans', params: [] },
+          { value: '&trans', params: [] }
+        ]
+      ],
+      layer_sensors: [
+        [{ value: '&inc_dec_kp', params: [{ value: 'C_VOL_UP', params: [] }, { value: 'C_VOL_DN', params: [] }] }],
+        []
+      ],
+      reserved_layers: ['extra1'],
+      combos: [
+        {
+          name: 'combo_esc',
+          keyPositions: [0, 1],
+          binding: { value: '&kp', params: [{ value: 'ESC', params: [] }] },
+          timeoutMs: 50,
+          layers: [0]
+        }
+      ],
+      conditionalLayers: [{ name: 'tri', ifLayers: [0, 1], thenLayer: 1 }],
+      behaviors: [
+        {
+          bind: '&kt_on',
+          node: 'kt_on',
+          compatible: 'zmk,behavior-key-toggle',
+          bindingCells: 1,
+          props: { toggleMode: 'on' }
+        }
+      ],
+      macros: [
+        {
+          bind: '&hi',
+          node: 'hi_macro',
+          compatible: 'zmk,behavior-macro',
+          bindingCells: 0,
+          bindings: [{ value: '&kp', params: [{ value: 'H', params: [] }] }]
+        }
+      ],
+      reconfigurations: [
+        { bind: '&mt', props: { tappingTermMs: 180 } }
+      ]
+    }
+
+    const dts = generateKeymapDts(layout, keymap)
+    expect(dts).toContain('sensor-bindings = <&inc_dec_kp C_VOL_UP C_VOL_DN>;')
+    expect(dts).toContain('extra1 {\n            status = "reserved";\n        };')
+    expect(dts).toContain('compatible = "zmk,combos";')
+    expect(dts).toContain('compatible = "zmk,conditional-layers";')
+    expect(dts).toContain('toggle-mode = "on";')
+    expect(dts).toContain('compatible = "zmk,behavior-macro";')
+    expect(dts).toContain('&mt {\n    tapping-term-ms = <180>;\n};')
+  })
 })

@@ -1,26 +1,43 @@
+import cloneDeep from 'lodash/cloneDeep'
 import filter from 'lodash/filter'
 import get from 'lodash/get'
 import isEmpty from 'lodash/isEmpty'
 import keyBy from 'lodash/keyBy'
 import times from 'lodash/times'
 import PropTypes from 'prop-types'
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 
 import Icon from '../Common/Icon'
 import KeyboardLayout from './KeyboardLayout'
 import KeyBindingModal from './KeyEditor/KeyBindingModal'
 import LayerSelector from './LayerSelector'
+import QuickAssignModal from './QuickAssignModal'
+import SensorBindingsBar from './SensorBindingsBar'
 import { getKeyBoundingBox } from '../key-units'
 import { DefinitionsContext, SearchContext } from '../providers'
+import { remapLayerIndices } from '../zmk/parser'
 import styles from './styles.module.css'
 
 function Keyboard (props) {
-  const { layout, keymap, activeLayer: controlledLayer, onActiveLayerChange, onUpdate } = props
+  const {
+    layout,
+    keymap,
+    activeLayer: controlledLayer,
+    onActiveLayerChange,
+    onUpdate,
+    availableLayouts = [],
+    activeLayoutName = '',
+    onSelectLayoutName
+  } = props
   const [internalLayer, setInternalLayer] = useState(0)
   const [renaming, setRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [editingKey, setEditingKey] = useState(null)
+  const [editingSensorIdx, setEditingSensorIdx] = useState(null)
+  const [quickAssignOpen, setQuickAssignOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const menuRef = useRef(null)
 
   const activeLayer = controlledLayer !== undefined ? controlledLayer : internalLayer
 
@@ -34,7 +51,20 @@ function Keyboard (props) {
 
   useEffect(() => {
     setEditingKey(null)
+    setEditingSensorIdx(null)
+    setMenuOpen(false)
   }, [keymap])
+
+  useEffect(() => {
+    if (!menuOpen) return undefined
+    const handleOutside = e => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenuOpen(false)
+      }
+    }
+    window.addEventListener('mousedown', handleOutside)
+    return () => window.removeEventListener('mousedown', handleOutside)
+  }, [menuOpen])
 
   useEffect(() => {
     if (!keymap?.layers?.length) return
@@ -133,8 +163,10 @@ function Keyboard (props) {
     const newLayer = times(layout.length, () => ({ value: '&trans', params: [] }))
     const updatedLayerNames = [...keymap.layer_names, `Layer ${layer}`]
     const layers = [...keymap.layers, newLayer]
+    const layer_node_names = [...(keymap.layer_node_names || []), `layer_${layer}`]
+    const layer_sensors = [...(keymap.layer_sensors || []), []]
 
-    onUpdate({ ...keymap, layer_names: updatedLayerNames, layers })
+    onUpdate({ ...keymap, layer_names: updatedLayerNames, layer_node_names, layers, layer_sensors })
     setActiveLayer(layer)
   }, [keymap, layout, onUpdate, setActiveLayer])
 
@@ -151,6 +183,67 @@ function Keyboard (props) {
 
   const safeLayerIndex = Math.min(activeLayer, Math.max(0, (keymap.layers?.length || 1) - 1))
   const activeLayerName = keymap.layer_names[safeLayerIndex] || `Layer ${safeLayerIndex}`
+
+  const handleDuplicateLayer = useCallback(() => {
+    const clonedLayer = cloneDeep(keymap.layers[safeLayerIndex] || [])
+    const clonedSensors = cloneDeep(keymap.layer_sensors?.[safeLayerIndex] || [])
+    const newName = `${activeLayerName} Copy`
+    const layers = [...keymap.layers, clonedLayer]
+    const layer_names = [...keymap.layer_names, newName]
+    const layer_node_names = [...(keymap.layer_node_names || []), `layer_${layers.length - 1}`]
+    const layer_sensors = [...(keymap.layer_sensors || []), clonedSensors]
+
+    onUpdate({ ...keymap, layers, layer_names, layer_node_names, layer_sensors })
+    setActiveLayer(layers.length - 1)
+    setMenuOpen(false)
+  }, [keymap, safeLayerIndex, activeLayerName, onUpdate, setActiveLayer])
+
+  const handleBulkConvert = useCallback((matcher, createReplacement) => {
+    const currentLayer = keymap.layers[safeLayerIndex] || []
+    const nextLayer = currentLayer.map(b => (matcher(b) ? createReplacement() : b))
+    handleUpdateLayer(safeLayerIndex, nextLayer)
+    setMenuOpen(false)
+  }, [keymap.layers, safeLayerIndex, handleUpdateLayer])
+
+  const handleReorderLayer = useCallback((fromIdx, toIdx) => {
+    if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= keymap.layers.length || toIdx >= keymap.layers.length) {
+      return
+    }
+
+    const reorder = arr => {
+      const copy = [...(arr || [])]
+      while (copy.length < keymap.layers.length) copy.push(undefined)
+      const [moved] = copy.splice(fromIdx, 1)
+      copy.splice(toIdx, 0, moved)
+      return copy
+    }
+
+    const orderMap = {}
+    const indices = keymap.layers.map((_, i) => i)
+    const [movedIdx] = indices.splice(fromIdx, 1)
+    indices.splice(toIdx, 0, movedIdx)
+    indices.forEach((oldIdx, newIdx) => {
+      orderMap[oldIdx] = newIdx
+    })
+
+    const nextKeymap = remapLayerIndices({
+      ...keymap,
+      layers: reorder(keymap.layers),
+      layer_names: reorder(keymap.layer_names),
+      layer_node_names: reorder(keymap.layer_node_names || []),
+      layer_sensors: reorder(keymap.layer_sensors || []).map(s => s || []),
+      dirtySections: {
+        ...(keymap.dirtySections || {}),
+        ...(keymap.combos?.length ? { combos: true } : {}),
+        ...(keymap.conditionalLayers?.length ? { conditionalLayers: true } : {})
+      }
+    }, orderMap)
+
+    onUpdate(nextKeymap)
+    if (Object.prototype.hasOwnProperty.call(orderMap, safeLayerIndex)) {
+      setActiveLayer(orderMap[safeLayerIndex])
+    }
+  }, [keymap, safeLayerIndex, onUpdate, setActiveLayer])
 
   const startRename = useCallback(() => {
     setRenameValue(activeLayerName)
@@ -178,22 +271,72 @@ function Keyboard (props) {
     const layers = [...keymap.layers]
     layers.splice(layerIndex, 1)
 
+    const layer_node_names = [...(keymap.layer_node_names || [])]
+    layer_node_names.splice(layerIndex, 1)
+
+    const layer_sensors = [...(keymap.layer_sensors || [])]
+    layer_sensors.splice(layerIndex, 1)
+
+    const indexMap = {}
+    for (let i = 0; i < keymap.layers.length; i++) {
+      if (i < layerIndex) indexMap[i] = i
+      else if (i > layerIndex) indexMap[i] = i - 1
+    }
+
     if (activeLayer > layers.length - 1) {
       setActiveLayer(Math.max(0, layers.length - 1))
     } else {
       setConfirmDelete(false)
     }
 
-    onUpdate({ ...keymap, layers, layer_names })
+    onUpdate(remapLayerIndices({
+      ...keymap,
+      layers,
+      layer_names,
+      layer_node_names,
+      layer_sensors,
+      dirtySections: {
+        ...(keymap.dirtySections || {}),
+        ...(keymap.combos?.length ? { combos: true } : {}),
+        ...(keymap.conditionalLayers?.length ? { conditionalLayers: true } : {})
+      }
+    }, indexMap))
   }, [keymap, activeLayer, setActiveLayer, onUpdate])
+
+  const handleAddReservedLayer = useCallback(() => {
+    const current = keymap.reserved_layers || []
+    let n = current.length + 1
+    while (current.includes(`extra${n}`)) n++
+    onUpdate({ ...keymap, reserved_layers: [...current, `extra${n}`] })
+  }, [keymap, onUpdate])
+
+  const handleRemoveReservedLayer = useCallback(idx => {
+    const next = [...(keymap.reserved_layers || [])]
+    next.splice(idx, 1)
+    onUpdate({ ...keymap, reserved_layers: next })
+  }, [keymap, onUpdate])
+
+  const currentLayerSensors = keymap.layer_sensors?.[safeLayerIndex] || []
+
+  const handleUpdateSensors = useCallback(nextSensors => {
+    const allSensors = [...(keymap.layer_sensors || [])]
+    while (allSensors.length < keymap.layers.length) allSensors.push([])
+    allSensors[safeLayerIndex] = nextSensors
+    onUpdate({ ...keymap, layer_sensors: allSensors })
+  }, [keymap, safeLayerIndex, onUpdate])
 
   return (
     <div className={styles.workspace}>
       <LayerSelector
         layers={keymap.layer_names}
         activeLayer={safeLayerIndex}
+        reservedLayers={keymap.reserved_layers || []}
         onSelect={setActiveLayer}
         onNewLayer={handleCreateLayer}
+        onReorderLayer={handleReorderLayer}
+        onDeleteLayer={handleDeleteLayer}
+        onAddReservedLayer={handleAddReservedLayer}
+        onRemoveReservedLayer={handleRemoveReservedLayer}
       />
 
       <section className={styles.stage} aria-label={`Layer ${safeLayerIndex}: ${activeLayerName}`}>
@@ -247,6 +390,36 @@ function Keyboard (props) {
           </div>
 
           <div className={styles['stage-controls']}>
+            {availableLayouts.length > 1 && onSelectLayoutName && (
+              <select
+                aria-label="Physical layout"
+                value={activeLayoutName}
+                onChange={e => onSelectLayoutName(e.target.value)}
+                style={{
+                  padding: '5px 8px',
+                  borderRadius: '6px',
+                  border: '1px solid var(--border-subtle)',
+                  backgroundColor: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                  fontSize: '0.8rem'
+                }}
+              >
+                {availableLayouts.map(name => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setQuickAssignOpen(true)}
+              title="Rapidly assign keys across this layer by typing or clicking a palette"
+            >
+              <Icon name="bolt" />
+              <span>Quick Assign</span>
+            </button>
+
             <button
               type="button"
               className="btn btn-icon"
@@ -267,6 +440,110 @@ function Keyboard (props) {
             >
               <Icon name="chevron-right" />
             </button>
+
+            <div className={styles['stage-menu-wrap']} ref={menuRef}>
+              <button
+                type="button"
+                className="btn btn-icon"
+                onClick={() => setMenuOpen(o => !o)}
+                aria-label="Layer actions menu"
+                aria-expanded={menuOpen}
+                title="More layer actions"
+              >
+                <Icon name="ellipsis-h" />
+              </button>
+
+              {menuOpen && (
+                <div className={styles['stage-dropdown']} role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles['stage-dropdown-item']}
+                    onClick={handleDuplicateLayer}
+                  >
+                    Duplicate layer
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles['stage-dropdown-item']}
+                    onClick={() => {
+                      setMenuOpen(false)
+                      setQuickAssignOpen(true)
+                    }}
+                  >
+                    Quick &amp;kp assignment
+                  </button>
+                  <div className={styles['stage-dropdown-sep']} />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles['stage-dropdown-item']}
+                    onClick={() => handleBulkConvert(
+                      b => b?.value === '&trans',
+                      () => ({ value: '&kp', params: [{ value: 'NONE', params: [] }] })
+                    )}
+                  >
+                    Convert &amp;trans to &amp;kp
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles['stage-dropdown-item']}
+                    onClick={() => handleBulkConvert(
+                      b => b?.value === '&trans',
+                      () => ({ value: '&none', params: [] })
+                    )}
+                  >
+                    Convert &amp;trans to &amp;none
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles['stage-dropdown-item']}
+                    onClick={() => handleBulkConvert(
+                      b => b?.value === '&none',
+                      () => ({ value: '&kp', params: [{ value: 'NONE', params: [] }] })
+                    )}
+                  >
+                    Convert &amp;none to &amp;kp
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles['stage-dropdown-item']}
+                    onClick={() => handleBulkConvert(
+                      b => b?.value === '&none',
+                      () => ({ value: '&trans', params: [] })
+                    )}
+                  >
+                    Convert &amp;none to &amp;trans
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles['stage-dropdown-item']}
+                    onClick={() => handleBulkConvert(
+                      b => b?.value === '&kp' && b?.params?.[0]?.value === 'NONE',
+                      () => ({ value: '&trans', params: [] })
+                    )}
+                  >
+                    Convert &amp;kp NONE to &amp;trans
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={styles['stage-dropdown-item']}
+                    onClick={() => handleBulkConvert(
+                      b => b?.value === '&kp' && b?.params?.[0]?.value === 'NONE',
+                      () => ({ value: '&none', params: [] })
+                    )}
+                  >
+                    Convert &amp;kp NONE to &amp;none
+                  </button>
+                </div>
+              )}
+            </div>
 
             {keymap.layers.length > 1 && (
               confirmDelete ? (
@@ -313,6 +590,23 @@ function Keyboard (props) {
             </div>
           </div>
 
+          <SensorBindingsBar
+            sensors={currentLayerSensors}
+            onEditSensor={idx => setEditingSensorIdx(idx)}
+            onAddSensor={() => {
+              const next = [
+                ...currentLayerSensors,
+                { value: '&inc_dec_kp', params: [{ value: 'C_VOL_UP', params: [] }, { value: 'C_VOL_DN', params: [] }] }
+              ]
+              handleUpdateSensors(next)
+            }}
+            onDeleteSensor={idx => {
+              const next = [...currentLayerSensors]
+              next.splice(idx, 1)
+              handleUpdateSensors(next)
+            }}
+          />
+
           {editingKey && isReady && (
             <KeyBindingModal
               layout={layout}
@@ -339,6 +633,38 @@ function Keyboard (props) {
               onClose={() => setEditingKey(null)}
             />
           )}
+
+          {editingSensorIdx !== null && isReady && (
+            <KeyBindingModal
+              title={`Edit Encoder #${editingSensorIdx + 1}`}
+              layerName={activeLayerName}
+              binding={currentLayerSensors[editingSensorIdx] || { value: '&inc_dec_kp', params: [{ value: 'C_VOL_UP', params: [] }, { value: 'C_VOL_DN', params: [] }] }}
+              sources={sources}
+              behaviours={mergedBehaviours}
+              keycodes={keycodes}
+              availableLayers={availableLayers}
+              onApply={updatedBinding => {
+                const next = [...currentLayerSensors]
+                next[editingSensorIdx] = updatedBinding
+                handleUpdateSensors(next)
+                setEditingSensorIdx(null)
+              }}
+              onClose={() => setEditingSensorIdx(null)}
+            />
+          )}
+
+          {quickAssignOpen && isReady && (
+            <QuickAssignModal
+              layout={layout}
+              layerName={activeLayerName}
+              bindings={keymap.layers[safeLayerIndex] || []}
+              onApply={updatedLayer => {
+                handleUpdateLayer(safeLayerIndex, updatedLayer)
+                setQuickAssignOpen(false)
+              }}
+              onClose={() => setQuickAssignOpen(false)}
+            />
+          )}
         </SearchContext.Provider>
 
         <p className={styles['stage-hint']}>
@@ -354,7 +680,10 @@ Keyboard.propTypes = {
   keymap: PropTypes.object.isRequired,
   activeLayer: PropTypes.number,
   onActiveLayerChange: PropTypes.func,
-  onUpdate: PropTypes.func.isRequired
+  onUpdate: PropTypes.func.isRequired,
+  availableLayouts: PropTypes.arrayOf(PropTypes.string),
+  activeLayoutName: PropTypes.string,
+  onSelectLayoutName: PropTypes.func
 }
 
 export default Keyboard

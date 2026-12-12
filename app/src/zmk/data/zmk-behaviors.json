@@ -303,6 +303,12 @@
     }]
   },
   {
+    "code": "&inc_dec_kp",
+    "name": "Encoder Key Press",
+    "params": ["code", "code"],
+    "includes": ["#include <dt-bindings/zmk/keys.h>"]
+  },
+  {
     "code": "&trans",
     "name": "Transparent",
     "params": []
