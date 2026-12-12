@@ -1,7 +1,13 @@
 import { getComputedParams, getKeyBoundingBox } from '../key-units'
 import { hydrateTree } from '../Keyboard/Keys/util'
 import { DEFAULT_SETTINGS } from '../settings'
-import { formatHydratedNode, shouldShowBehaviorBadge } from '../zmk/displayFormat'
+import {
+  detectModifierChord,
+  formatHydratedNode,
+  formatModifierPrefix,
+  shouldShowBehaviorBadge,
+  unwrapModifierChain
+} from '../zmk/displayFormat'
 
 export const EXPORT_PALETTES = {
   light: {
@@ -105,6 +111,27 @@ export function formatBindingDisplay (binding, sources, settings = DEFAULT_SETTI
 
   const hydrated = hydrateTree(behaviorCode, safeBinding.params || [], sources)
   const behaviourParams = hydrated.source?.params || []
+
+  if (!isRaw && hydrated.params.length === 1) {
+    const singleNode = hydrated.params[0]
+    const { modNodes, innerNode } = unwrapModifierChain(singleNode)
+    if (modNodes.length > 0 && innerNode) {
+      const chordInfo = settings?.compactModChords
+        ? detectModifierChord(singleNode)
+        : { chord: null, innerNode }
+      const prefix = chordInfo.chord || formatModifierPrefix(modNodes, settings)
+      const baseText = formatHydratedNode(chordInfo.chord ? chordInfo.innerNode : innerNode, 'code', settings)
+      const primaryLines = [prefix, baseText].filter(Boolean)
+      return {
+        behaviorCode,
+        showBehaviorBadge,
+        primaryLines: primaryLines.length ? primaryLines : [behaviorCode.replace(/^&/, '')],
+        isTransparent: false,
+        isNone: false
+      }
+    }
+  }
+
   const parts = hydrated.params
     .map((node, idx) => formatHydratedNode(node, behaviourParams[idx] || 'code', settings))
     .filter(Boolean)

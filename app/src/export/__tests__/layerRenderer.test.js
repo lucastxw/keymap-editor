@@ -9,10 +9,22 @@ import zmkBehaviors from '../../zmk/data/zmk-behaviors.json'
 import zmkKeycodes from '../../zmk/data/zmk-keycodes.json'
 import keyBy from 'lodash/keyBy'
 
+const baseKeycodes = zmkKeycodes.map(k => ({
+  ...k,
+  code: k.names[0],
+  symbol: k.symbol || k.names[0],
+  params: []
+}))
+const modFnCodes = [
+  { code: 'LA', symbol: 'Alt', params: ['code'] },
+  { code: 'LC', symbol: 'Ctrl', params: ['code'] }
+]
+const indexedKeycodes = keyBy([...baseKeycodes, ...modFnCodes], 'code')
+
 const sources = {
-  kc: keyBy(zmkKeycodes.map(k => ({ ...k, code: k.names[0], symbol: k.symbol || k.names[0], params: [] })), 'code'),
-  code: keyBy(zmkKeycodes.map(k => ({ ...k, code: k.names[0], symbol: k.symbol || k.names[0], params: [] })), 'code'),
-  mod: {},
+  kc: indexedKeycodes,
+  code: indexedKeycodes,
+  mod: keyBy(zmkKeycodes.filter(k => k.isModifier).map(k => ({ ...k, code: k.names[0], symbol: k.symbol || k.names[0], params: [] })), 'code'),
   behaviours: keyBy(zmkBehaviors, 'code'),
   layer: { 0: { code: 0, description: 'BASE' }, 1: { code: 1, description: 'NAVI' } }
 }
@@ -40,6 +52,16 @@ describe('formatBindingDisplay', () => {
 
     expect(formatBindingDisplay({ value: '&mmv', params: [{ value: 'MOVE_UP', params: [] }] }, sources))
       .toMatchObject({ behaviorCode: '&mmv', primaryLines: ['MOVE_UP'] })
+
+    const modBinding = {
+      value: '&kp',
+      params: [{
+        value: 'LA',
+        params: [{ value: 'LC', params: [{ value: 'TAB', params: [] }] }]
+      }]
+    }
+    expect(formatBindingDisplay(modBinding, sources, { displayMode: 'symbols', platform: 'linux' }).primaryLines)
+      .toEqual(['Alt+Ctrl', 'TAB'])
   })
 })
 

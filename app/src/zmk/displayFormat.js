@@ -148,12 +148,12 @@ export function shouldShowBehaviorBadge (behaviorCode, settings = DEFAULT_SETTIN
 }
 
 /**
- * Unwrap nested modifier functions (LC/LS/LA/LG/RC/RS/RA/RG) to detect HYPER / MEH chords.
+ * Walk nested modifier function wrappers (LC/LS/LA/LG/RC/RS/RA/RG) and return the modifier nodes and inner node.
  * @param {Object} node
- * @returns {{ chord: 'HYPER' | 'MEH' | null, innerNode: Object }}
+ * @returns {{ modNodes: Array, innerNode: Object }}
  */
-export function detectModifierChord (node) {
-  const mods = new Set()
+export function unwrapModifierChain (node) {
+  const modNodes = []
   let current = node
 
   while (
@@ -163,15 +163,42 @@ export function detectModifierChord (node) {
     Array.isArray(current.params) &&
     current.params.length === 1
   ) {
-    mods.add(MOD_FN_FAMILY[current.value])
+    modNodes.push(current)
     current = current.params[0]
   }
 
+  return { modNodes, innerNode: current }
+}
+
+/**
+ * Format an ordered list of modifier wrapper nodes as a compact prefix string (e.g. 'Alt+Ctrl' or '⌥⌃').
+ * @param {Array} modNodes
+ * @param {Object} [settings]
+ * @returns {string}
+ */
+export function formatModifierPrefix (modNodes, settings = DEFAULT_SETTINGS) {
+  const s = { ...DEFAULT_SETTINGS, ...settings }
+  const platform = resolvePlatform(s.platform)
+  const parts = (modNodes || [])
+    .map(m => formatParamValue({ value: m.value, param: 'code', source: m.source }, s))
+    .filter(Boolean)
+  return platform === 'macos' ? parts.join('') : parts.join('+')
+}
+
+/**
+ * Unwrap nested modifier functions (LC/LS/LA/LG/RC/RS/RA/RG) to detect HYPER / MEH chords.
+ * @param {Object} node
+ * @returns {{ chord: 'HYPER' | 'MEH' | null, innerNode: Object }}
+ */
+export function detectModifierChord (node) {
+  const { modNodes, innerNode } = unwrapModifierChain(node)
+  const mods = new Set(modNodes.map(m => MOD_FN_FAMILY[m.value]))
+
   if (mods.size === 4 && mods.has('ctrl') && mods.has('shift') && mods.has('alt') && mods.has('gui')) {
-    return { chord: 'HYPER', innerNode: current }
+    return { chord: 'HYPER', innerNode }
   }
   if (mods.size === 3 && mods.has('ctrl') && mods.has('shift') && mods.has('alt') && !mods.has('gui')) {
-    return { chord: 'MEH', innerNode: current }
+    return { chord: 'MEH', innerNode }
   }
 
   return { chord: null, innerNode: node }
@@ -229,11 +256,22 @@ export function formatHydratedNode (node, paramType, settings = DEFAULT_SETTINGS
   if (!node) return ''
   const s = { ...DEFAULT_SETTINGS, ...settings }
 
-  if (s.displayMode !== 'raw' && s.compactModChords) {
-    const { chord, innerNode } = detectModifierChord(node)
-    if (chord) {
+  if (s.displayMode !== 'raw') {
+    if (s.compactModChords) {
+      const { chord, innerNode } = detectModifierChord(node)
+      if (chord) {
+        const innerText = formatHydratedNode(innerNode, 'code', s)
+        return innerText ? `${chord}+${innerText}` : chord
+      }
+    }
+
+    const { modNodes, innerNode } = unwrapModifierChain(node)
+    if (modNodes.length > 0 && innerNode) {
+      const prefix = formatModifierPrefix(modNodes, s)
       const innerText = formatHydratedNode(innerNode, 'code', s)
-      return innerText ? `${chord}(${innerText})` : chord
+      const platform = resolvePlatform(s.platform)
+      if (!innerText) return prefix
+      return platform === 'macos' ? `${prefix}${innerText}` : `${prefix}+${innerText}`
     }
   }
 

@@ -1,13 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   callRpcWithTimeout,
   checkStudioReadiness,
+  closeSerialPort,
   decodeStudioBinding,
   decodeStudioPointingMove,
+  disconnectZmkStudio,
   encodeStudioBindingParams,
   encodeStudioPointingMove,
   hidUsageToZmkParam,
   inferPointingBehaviorFromBindings,
+  openSerialTransport,
   resolveBehaviorCode,
   zmkParamToHidUsage
 } from '../studioClient'
@@ -233,6 +236,84 @@ describe('ZMK Studio client helpers', () => {
 
     expect(hidUsageToZmkParam(zmkParamToHidUsage({ value: 'ENTER', params: [] }))).toEqual({ value: 'RET', params: [] })
     expect(hidUsageToZmkParam(zmkParamToHidUsage({ value: 'BACKSPACE', params: [] }))).toEqual({ value: 'BSPC', params: [] })
+  })
+
+  it('closeSerialPort and disconnectZmkStudio tolerate stream errors and always close port', async () => {
+    const port = {
+      readable: {
+        locked: true,
+        cancel: vi.fn().mockRejectedValue(new Error('cancel failed'))
+      },
+      writable: {
+        locked: true,
+        abort: vi.fn().mockRejectedValue(new Error('abort failed'))
+      },
+      close: vi.fn().mockResolvedValue(undefined)
+    }
+
+    // Unlock streams shortly after disconnect begins
+    setTimeout(() => {
+      port.readable.locked = false
+      port.writable.locked = false
+    }, 25)
+
+    const sessionAbort = new AbortController()
+    const transportAbort = new AbortController()
+    const session = {
+      abortController: sessionAbort,
+      notificationDone: Promise.resolve(),
+      transport: {
+        abortController: transportAbort,
+        close: () => closeSerialPort(port)
+      }
+    }
+
+    await disconnectZmkStudio(session)
+    // Calling disconnectZmkStudio again is idempotent
+    await disconnectZmkStudio(session)
+
+    expect(sessionAbort.signal.aborted).toBe(true)
+    expect(transportAbort.signal.aborted).toBe(true)
+    expect(port.writable.abort).toHaveBeenCalledTimes(1)
+    expect(port.readable.cancel).toHaveBeenCalledTimes(1)
+    expect(port.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('openSerialTransport closes an already-open port before reopening', async () => {
+    const callOrder = []
+    const port = {
+      readable: { locked: false, cancel: vi.fn(async () => { callOrder.push('cancel') }) },
+      writable: { locked: false, abort: vi.fn(async () => { callOrder.push('abort') }) },
+      close: vi.fn(async () => { callOrder.push('close') }),
+      open: vi.fn(async () => { callOrder.push('open') }),
+      getInfo: () => ({ usbVendorId: 0x1d50, usbProductId: 0x615e })
+    }
+    const serialApi = {
+      requestPort: vi.fn().mockResolvedValue(port)
+    }
+
+    const transport = await openSerialTransport(serialApi)
+    expect(callOrder).toEqual(['abort', 'cancel', 'close', 'open'])
+    expect(port.open).toHaveBeenCalledWith({ baudRate: 12500 })
+    expect(transport.label).toContain(':')
+
+    await transport.close()
+    expect(port.close).toHaveBeenCalledTimes(2)
+  })
+
+  it('disconnectZmkStudio stops BLE notifications and disconnects GATT', async () => {
+    const closeSpy = vi.fn().mockResolvedValue(undefined)
+    const session = {
+      abortController: new AbortController(),
+      notificationDone: Promise.resolve(),
+      transport: {
+        abortController: new AbortController(),
+        close: closeSpy
+      }
+    }
+
+    await disconnectZmkStudio(session)
+    expect(closeSpy).toHaveBeenCalledTimes(1)
   })
 })
 

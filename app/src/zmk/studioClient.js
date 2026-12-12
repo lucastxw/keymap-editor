@@ -1,7 +1,8 @@
 import { call_rpc, create_rpc_connection } from '@zmkfirmware/zmk-studio-ts-client'
 import { LockState } from '@zmkfirmware/zmk-studio-ts-client/core'
-import { connect as connectSerial } from '@zmkfirmware/zmk-studio-ts-client/transport/serial'
-import { connect as connectGatt } from '@zmkfirmware/zmk-studio-ts-client/transport/gatt'
+
+const ZMK_STUDIO_SERVICE_UUID = '00000000-0196-6107-c967-c5cfb1c2482a'
+const ZMK_STUDIO_RPC_CHRC_UUID = '00000001-0196-6107-c967-c5cfb1c2482a'
 
 export function isWebSerialSupported () {
   return typeof navigator !== 'undefined' && 'serial' in navigator
@@ -629,29 +630,258 @@ export async function callRpcWithTimeout (conn, req, timeoutMs = 4000, stepName 
   }
 }
 
-export function disconnectZmkStudio (session) {
-  if (!session) return
+function sleep (ms) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
+
+export async function closeSerialPort (port) {
+  if (!port) return
+  if (port._closingPromise) return port._closingPromise
+
+  port._closingPromise = (async () => {
+    const deadline = Date.now() + 300
+    while ((port.readable?.locked || port.writable?.locked) && Date.now() < deadline) {
+      await sleep(15)
+    }
+
+    if (port.writable && !port.writable.locked) {
+      try {
+        await port.writable.abort()
+      } catch {
+        // Ignore stream abort errors on close
+      }
+    }
+    if (port.readable && !port.readable.locked) {
+      try {
+        await port.readable.cancel()
+      } catch {
+        // Ignore stream cancel errors on close
+      }
+    }
+    try {
+      await port.close()
+    } catch {
+      // Port may already be closed
+    }
+  })()
+
   try {
-    session.abortController?.abort()
-  } catch {
-    // Ignore abort errors
-  }
-  try {
-    session.transport?.abortController?.abort()
-  } catch {
-    // Ignore transport abort errors
+    await port._closingPromise
+  } finally {
+    delete port._closingPromise
   }
 }
 
+export async function openSerialTransport (serialApi = typeof navigator !== 'undefined' ? navigator.serial : null) {
+  if (!serialApi?.requestPort) {
+    throw new Error('Web Serial API is not supported in this browser.')
+  }
+  const port = await serialApi.requestPort({})
+
+  // If the same port was left open from an interrupted session, close it cleanly first.
+  if (port.readable || port.writable) {
+    await closeSerialPort(port)
+  }
+
+  try {
+    await port.open({ baudRate: 12500 })
+  } catch (err) {
+    if (err?.name === 'NetworkError') {
+      throw new Error(
+        'Failed to open the serial port. Check the permissions of the device and verify it is not in use by another process.',
+        { cause: err }
+      )
+    }
+    throw err
+  }
+
+  const info = port.getInfo?.() || {}
+  const label = `${info.usbVendorId?.toLocaleString() || ''}:${info.usbProductId?.toLocaleString() || ''}`
+  const abortController = new AbortController()
+  const close = () => closeSerialPort(port)
+
+  abortController.signal.addEventListener('abort', () => {
+    close()
+  }, { once: true })
+
+  return {
+    label,
+    abortController,
+    readable: port.readable,
+    writable: port.writable,
+    port,
+    close
+  }
+}
+
+export async function openGattTransport (bluetoothApi = typeof navigator !== 'undefined' ? navigator.bluetooth : null) {
+  if (!bluetoothApi?.requestDevice) {
+    throw new Error('Web Bluetooth API is not supported in this browser.')
+  }
+
+  let dev
+  try {
+    dev = await bluetoothApi.requestDevice({
+      filters: [{ services: [ZMK_STUDIO_SERVICE_UUID] }],
+      optionalServices: [ZMK_STUDIO_SERVICE_UUID]
+    })
+  } catch (err) {
+    if (err?.name === 'NotFoundError') {
+      const cancelErr = new Error('User cancelled the connection attempt', { cause: err })
+      cancelErr.name = 'NotFoundError'
+      throw cancelErr
+    }
+    throw err
+  }
+
+  if (!dev.gatt) {
+    throw new Error('Selected Bluetooth device does not expose a GATT server.')
+  }
+
+  const abortController = new AbortController()
+  const label = dev.name || 'Unknown'
+  if (!dev.gatt.connected) {
+    await dev.gatt.connect()
+  }
+
+  const svc = await dev.gatt.getPrimaryService(ZMK_STUDIO_SERVICE_UUID)
+  const char = await svc.getCharacteristic(ZMK_STUDIO_RPC_CHRC_UUID)
+
+  let valueChangedHandler = null
+  let disconnectedHandler = null
+
+  const readable = new ReadableStream({
+    async start (controller) {
+      // Reconnect to the same device will lose notifications if we don't first force a stop before starting again.
+      try {
+        await char.stopNotifications()
+      } catch {
+        // Ignore if not currently notifying
+      }
+      await char.startNotifications()
+
+      valueChangedHandler = (ev) => {
+        const buf = ev?.target?.value?.buffer
+        if (!buf) return
+        controller.enqueue(new Uint8Array(buf))
+      }
+      char.addEventListener('characteristicvaluechanged', valueChangedHandler)
+
+      disconnectedHandler = () => {
+        if (valueChangedHandler) {
+          char.removeEventListener('characteristicvaluechanged', valueChangedHandler)
+          valueChangedHandler = null
+        }
+        if (disconnectedHandler) {
+          dev.removeEventListener('gattserverdisconnected', disconnectedHandler)
+          disconnectedHandler = null
+        }
+        try {
+          controller.close()
+        } catch {
+          // Stream may already be closed
+        }
+      }
+      dev.addEventListener('gattserverdisconnected', disconnectedHandler)
+    }
+  })
+
+  const writable = new WritableStream({
+    write (chunk) {
+      return char.writeValueWithoutResponse(chunk)
+    }
+  })
+
+  let closed = false
+  const close = async () => {
+    if (closed) return
+    closed = true
+    if (valueChangedHandler) {
+      try {
+        char.removeEventListener('characteristicvaluechanged', valueChangedHandler)
+      } catch {
+        // Ignore
+      }
+      valueChangedHandler = null
+    }
+    if (disconnectedHandler) {
+      try {
+        dev.removeEventListener('gattserverdisconnected', disconnectedHandler)
+      } catch {
+        // Ignore
+      }
+      disconnectedHandler = null
+    }
+    try {
+      await char.stopNotifications()
+    } catch {
+      // Ignore if already disconnected
+    }
+    try {
+      if (dev.gatt?.connected) {
+        dev.gatt.disconnect()
+      }
+    } catch {
+      // Ignore disconnect errors
+    }
+  }
+
+  abortController.signal.addEventListener('abort', () => {
+    close()
+  }, { once: true })
+
+  return {
+    label,
+    abortController,
+    readable,
+    writable,
+    device: dev,
+    close
+  }
+}
+
+export async function disconnectZmkStudio (session) {
+  if (!session) return
+  if (session._disconnectPromise) return session._disconnectPromise
+
+  session._disconnectPromise = (async () => {
+    try {
+      session.abortController?.abort()
+    } catch {
+      // Ignore abort errors
+    }
+
+    if (session.notificationDone) {
+      await Promise.race([session.notificationDone, sleep(250)])
+    }
+
+    if (typeof session.transport?.close === 'function') {
+      try {
+        await session.transport.close()
+      } catch {
+        // Ignore transport close errors
+      }
+    }
+
+    try {
+      session.transport?.abortController?.abort()
+    } catch {
+      // Ignore transport abort errors
+    }
+  })()
+
+  return session._disconnectPromise
+}
+
 function startNotificationLoop (notificationStream, signal, onLockStateChange, onDisconnect) {
-  if (!notificationStream?.getReader) return
+  if (!notificationStream?.getReader) return Promise.resolve()
   const reader = notificationStream.getReader()
   const onAbort = () => {
     reader.cancel().catch(() => {})
   }
   signal?.addEventListener('abort', onAbort, { once: true })
 
-  ;(async () => {
+  return (async () => {
     try {
       while (true) {
         const { done, value } = await reader.read()
@@ -681,12 +911,16 @@ export async function connectZmkStudio (transportType = 'serial', callbacks = {}
   const { onStatus, onLockStateChange, onDisconnect } = callbacks
   onStatus?.(transportType === 'ble' ? 'Waiting for Bluetooth pairing…' : 'Waiting for USB serial port selection…')
 
-  const transport = transportType === 'ble' ? await connectGatt() : await connectSerial()
+  const transport = transportType === 'ble' ? await openGattTransport() : await openSerialTransport()
   const abortController = new AbortController()
   const conn = create_rpc_connection(transport, { signal: abortController.signal })
-  const session = { conn, transport, abortController }
-
-  startNotificationLoop(conn.notification_readable, abortController.signal, onLockStateChange, onDisconnect)
+  const notificationDone = startNotificationLoop(
+    conn.notification_readable,
+    abortController.signal,
+    onLockStateChange,
+    onDisconnect
+  )
+  const session = { conn, transport, abortController, notificationDone }
 
   try {
     onStatus?.('Handshaking with keyboard (getDeviceInfo)…')
@@ -709,7 +943,7 @@ export async function connectZmkStudio (transportType = 'serial', callbacks = {}
     const isUnlocked = lockResp?.core?.getLockState === LockState.ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED
     return { ...session, deviceInfo, isUnlocked }
   } catch (err) {
-    disconnectZmkStudio(session)
+    await disconnectZmkStudio(session)
     throw err
   }
 }

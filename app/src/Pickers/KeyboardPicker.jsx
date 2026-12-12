@@ -1,5 +1,5 @@
 import compact from 'lodash/compact'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import PropTypes from 'prop-types'
 
 import * as config from '../config'
@@ -140,6 +140,22 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
   const [studioStep, setStudioStep] = useState('')
   const [studioUnlockModalOpen, setStudioUnlockModalOpen] = useState(false)
   const [studioErrorModal, setStudioErrorModal] = useState(null)
+
+  const studioSessionRef = useRef(null)
+  const studioSnapshotRef = useRef(null)
+  const publicRepoSnapshotRef = useRef(null)
+
+  useEffect(() => {
+    studioSessionRef.current = studioSession
+  }, [studioSession])
+
+  const dynamicSourceChoices = useMemo(() => {
+    return sourceChoices.map(choice => (
+      choice.id === 'zmk-studio' && studioSession
+        ? { ...choice, name: 'Live Keyboard (ZMK Studio — Connected)' }
+        : choice
+    ))
+  }, [studioSession])
 
   const emitSelection = useCallback((src, payload) => {
     const { layout, keymap, ...rest } = payload
@@ -334,6 +350,7 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
         return next
       })
       setAddingPublicRepo(false)
+      publicRepoSnapshotRef.current = loaded
       emitSelection('github-public', loaded)
     } catch (err) {
       setRepoError(err.response?.data?.message || err.message || 'Failed to load repository.')
@@ -355,6 +372,10 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
   // Auto-restore last loaded public repo on mount or when switching back to github-public
   useEffect(() => {
     if (source !== 'github-public') return
+    if (publicRepoSnapshotRef.current) {
+      emitSelection('github-public', publicRepoSnapshotRef.current)
+      return
+    }
     const savedRepo = localStorage.getItem(PUBLIC_REPO_KEY)
     const savedBranch = localStorage.getItem(PUBLIC_BRANCH_KEY)
     if (savedRepo && savedRepo === repoInput.trim() && branches.length === 0) {
@@ -494,12 +515,14 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
       const snapshot = await fetchStudioKeymapData(session.conn, session.deviceInfo, {
         onStatus: msg => setStudioStep(msg)
       })
-      setStudioUnlockModalOpen(false)
-      setStudioUnlocked(true)
-      emitSelection('zmk-studio', {
+      const payload = {
         ...snapshot,
         studioConn: session.conn
-      })
+      }
+      studioSnapshotRef.current = payload
+      setStudioUnlockModalOpen(false)
+      setStudioUnlocked(true)
+      emitSelection('zmk-studio', payload)
     } catch (err) {
       setStudioErrorModal({
         title: 'Failed to Read ZMK Studio Keymap',
@@ -512,24 +535,70 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
     }
   }, [emitSelection, buildStudioHints, studioLastTransport])
 
-  const handleDisconnectStudio = useCallback(() => {
-    disconnectZmkStudio(studioSession)
+  const handleDisconnectStudio = useCallback(async () => {
+    const existing = studioSessionRef.current
+    studioSessionRef.current = null
+    studioSnapshotRef.current = null
     setStudioSession(null)
     setStudioDeviceName('')
     setStudioUnlocked(false)
     setStudioConnecting(false)
     setStudioStep('')
     setStudioUnlockModalOpen(false)
-  }, [studioSession])
+    await disconnectZmkStudio(existing)
+  }, [])
 
   useEffect(() => {
-    return () => {
-      disconnectZmkStudio(studioSession)
+    const onUnload = () => {
+      disconnectZmkStudio(studioSessionRef.current)
     }
-  }, [studioSession])
+    window.addEventListener('pagehide', onUnload)
+    return () => {
+      window.removeEventListener('pagehide', onUnload)
+      disconnectZmkStudio(studioSessionRef.current)
+    }
+  }, [])
+
+  // Restore live Studio keymap when switching back to zmk-studio
+  useEffect(() => {
+    if (source !== 'zmk-studio') return
+    const activeSession = studioSessionRef.current
+    if (!activeSession?.conn) return
+
+    let cancelled = false
+    if (studioSnapshotRef.current) {
+      emitSelection('zmk-studio', studioSnapshotRef.current)
+    }
+
+    getStudioLockState(activeSession.conn)
+      .then(unlocked => {
+        if (cancelled) return
+        setStudioUnlocked(unlocked)
+        if (!unlocked) {
+          setStudioUnlockModalOpen(true)
+        } else if (!studioSnapshotRef.current) {
+          loadUnlockedStudioKeymap(activeSession)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          handleDisconnectStudio()
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [source, emitSelection, loadUnlockedStudioKeymap, handleDisconnectStudio])
 
   const handleConnectStudio = useCallback(async (transportType) => {
-    disconnectZmkStudio(studioSession)
+    if (studioSessionRef.current) {
+      const existing = studioSessionRef.current
+      studioSessionRef.current = null
+      studioSnapshotRef.current = null
+      setStudioSession(null)
+      await disconnectZmkStudio(existing)
+    }
     setStudioLastTransport(transportType)
     setStudioConnecting(true)
     setStudioErrorModal(null)
@@ -548,6 +617,8 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
           }
         },
         onDisconnect: () => {
+          studioSessionRef.current = null
+          studioSnapshotRef.current = null
           setStudioSession(null)
           setStudioDeviceName('')
           setStudioUnlocked(false)
@@ -555,6 +626,7 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
         }
       })
       activeSession = session
+      studioSessionRef.current = session
       setStudioSession(session)
       setStudioDeviceName(session.deviceInfo?.name || 'ZMK Studio Device')
       setStudioUnlocked(session.isUnlocked)
@@ -578,7 +650,7 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
         hints: buildStudioHints(transportType, err.message)
       })
     }
-  }, [studioSession, loadUnlockedStudioKeymap, buildStudioHints])
+  }, [loadUnlockedStudioKeymap, buildStudioHints])
 
   const handleReloadStudio = useCallback(async () => {
     if (!studioSession?.conn) return
@@ -606,7 +678,7 @@ function KeyboardPicker ({ onSelect, refreshSignal = 0 }) {
         id="source"
         label="Source"
         value={source}
-        choices={sourceChoices}
+        choices={dynamicSourceChoices}
         onUpdate={value => setSource(value)}
       />
 

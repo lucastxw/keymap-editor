@@ -98,9 +98,47 @@
   font-weight: 700;
 }
 
-.code:hover {
+.params[data-param-count="2"] .code:hover {
   background-color: white !important;
   color: var(--hover-selection) !important;
+}
+
+.mod-combo {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.1;
+  max-width: 100%;
+}
+
+.mod-combo-inline {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px;
+  line-height: 1.1;
+  max-width: 100%;
+}
+
+.mod-prefix {
+  font-size: 0.72em;
+  font-weight: 600;
+  opacity: 0.78;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.mod-base {
+  font-size: 1em;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.key:hover .mod-prefix {
+  opacity: 0.9;
+  color: white;
 }
 
 .code * {

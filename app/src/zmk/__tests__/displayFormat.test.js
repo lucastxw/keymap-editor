@@ -3,7 +3,8 @@ import {
   detectModifierChord,
   formatHydratedNode,
   formatParamValue,
-  shouldShowBehaviorBadge
+  shouldShowBehaviorBadge,
+  unwrapModifierChain
 } from '../displayFormat'
 import { generateKeymapDts } from '../generator'
 
@@ -48,8 +49,25 @@ describe('displayFormat & settings', () => {
 
     expect(detectModifierChord(hyperNode).chord).toBe('HYPER')
     expect(detectModifierChord(mehNode).chord).toBe('MEH')
-    expect(formatHydratedNode(hyperNode, 'code', { displayMode: 'symbols', compactModChords: true })).toBe('HYPER(A)')
-    expect(formatHydratedNode(mehNode, 'code', { displayMode: 'symbols', compactModChords: true })).toBe('MEH(B)')
+    expect(formatHydratedNode(hyperNode, 'code', { displayMode: 'symbols', compactModChords: true })).toBe('HYPER+A')
+    expect(formatHydratedNode(mehNode, 'code', { displayMode: 'symbols', compactModChords: true })).toBe('MEH+B')
+  })
+
+  it('unwraps and formats modifier chains cleanly without brackets in visual mode', () => {
+    const modNode = {
+      value: 'LA',
+      params: [{
+        value: 'LC',
+        params: [{ value: 'TAB', source: { code: 'TAB', symbol: 'TAB' }, params: [] }]
+      }]
+    }
+    const { modNodes, innerNode } = unwrapModifierChain(modNode)
+    expect(modNodes.map(m => m.value)).toEqual(['LA', 'LC'])
+    expect(innerNode.value).toBe('TAB')
+
+    expect(formatHydratedNode(modNode, 'code', { displayMode: 'symbols', platform: 'linux' })).toBe('Alt+Ctrl+TAB')
+    expect(formatHydratedNode(modNode, 'code', { displayMode: 'symbols', platform: 'macos' })).toBe('⌥⌃TAB')
+    expect(formatHydratedNode(modNode, 'code', { displayMode: 'raw', platform: 'linux' })).toBe('LA(LC(TAB))')
   })
 
   it('resolves layer names or numeric indices based on resolveLayerNames', () => {

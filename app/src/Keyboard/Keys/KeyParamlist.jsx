@@ -5,8 +5,15 @@ import { useContext } from 'react'
 import * as keyPropTypes from './keyPropTypes'
 import KeyValue from './KeyValue'
 import styles from './styles.module.css'
+import Icon from '../../Common/Icon'
 import { SettingsContext } from '../../providers'
-import { detectModifierChord } from '../../zmk/displayFormat'
+import {
+  detectModifierChord,
+  formatHydratedNode,
+  formatModifierPrefix,
+  formatParamValue,
+  unwrapModifierChain
+} from '../../zmk/displayFormat'
 
 function KeyParamlist (props) {
   const { index, params, values, onSelect, root, parentRootIndex } = props
@@ -21,17 +28,25 @@ function KeyParamlist (props) {
       {params.map((param, i) => {
         const rootIndex = root ? i : parentRootIndex
         const node = values[i]
-        const chordInfo = (settings.displayMode !== 'raw' && settings.compactModChords && node)
-          ? detectModifierChord(node)
-          : { chord: null, innerNode: node }
+        const { modNodes, innerNode } = node ? unwrapModifierChain(node) : { modNodes: [], innerNode: node }
 
-        if (chordInfo.chord && chordInfo.innerNode) {
-          const inner = chordInfo.innerNode
+        if (modNodes.length > 0 && innerNode) {
+          const isRaw = settings.displayMode === 'raw'
+          const chordInfo = (!isRaw && settings.compactModChords)
+            ? detectModifierChord(node)
+            : { chord: null, innerNode }
+          const displayInner = chordInfo.chord ? chordInfo.innerNode : innerNode
+          const prefix = chordInfo.chord || formatModifierPrefix(modNodes, settings)
+          const useFaIcon = !isRaw && displayInner?.source?.faIcon
+          const baseDisplay = useFaIcon
+            ? <Icon name={displayInner.source.faIcon} />
+            : formatParamValue({ value: displayInner?.value, param: 'code', source: displayInner?.source }, settings)
+
           return (
             <span key={`param-${i}`} className={styles.param}>
               <span
                 className={styles.code}
-                title={`Click to edit ${node.value}(...)`}
+                title={node.source?.description || `Click to edit ${node.value}(...)`}
                 onClick={event => {
                   event.stopPropagation()
                   onSelect({
@@ -43,15 +58,20 @@ function KeyParamlist (props) {
                   })
                 }}
               >
-                {chordInfo.chord}
+                {isRaw ? (
+                  formatHydratedNode(node, param, settings)
+                ) : (root && params.length === 1) ? (
+                  <span className={styles['mod-combo']}>
+                    <span className={styles['mod-prefix']}>{prefix}</span>
+                    <span className={styles['mod-base']}>{baseDisplay}</span>
+                  </span>
+                ) : (
+                  <span className={styles['mod-combo-inline']}>
+                    <span className={styles['mod-prefix']}>{prefix}</span>
+                    <span className={styles['mod-base']}>{baseDisplay}</span>
+                  </span>
+                )}
               </span>
-              <KeyParamlist
-                index={index}
-                params={['code']}
-                values={[inner]}
-                parentRootIndex={rootIndex}
-                onSelect={onSelect}
-              />
             </span>
           )
         }
