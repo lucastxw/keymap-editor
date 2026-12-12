@@ -389,9 +389,16 @@ export default function KeyBindingModal ({
                 <span className={styles['live-keycap-badge']}>{liveDisplay.behaviorCode}</span>
               )}
               <div className={styles['live-keycap-text']}>
-                {liveDisplay.primaryLines.map((line, i) => (
-                  <div key={i}>{line}</div>
-                ))}
+                {liveDisplay.hasSecondaryTop && liveDisplay.primaryLines.length === 2 ? (
+                  <>
+                    <div className={styles['live-keycap-hold']}>{liveDisplay.primaryLines[0]}</div>
+                    <div className={styles['live-keycap-tap']}>{liveDisplay.primaryLines[1]}</div>
+                  </>
+                ) : (
+                  liveDisplay.primaryLines.map((line, i) => (
+                    <div key={i}>{line}</div>
+                  ))
+                )}
               </div>
             </div>
             <button type="button" className="btn" onClick={onClose} aria-label="Close key editor">
@@ -426,7 +433,7 @@ export default function KeyBindingModal ({
               </div>
             ) : (
               behaviourParams.map((param, idx) => {
-                const meta = getParameterMeta(draft.value, param, idx)
+                const meta = getParameterMeta(draft.value, param, idx, behaviourParams.length)
                 const node = draft.params?.[idx]
                 const valCode = node ? (param === 'code' ? unwrapModifiers(node).baseNode.value : node.value) : '—'
                 const modPrefix = param === 'code' && node && unwrapModifiers(node).mods.length > 0

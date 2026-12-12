@@ -57,7 +57,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   line-height: 1.15;
   margin-top: 2px;
   max-width: 100%;
@@ -122,22 +122,33 @@
   max-width: 100%;
 }
 
-.mod-prefix {
+.mod-prefix,
+.code[data-role="hold"] {
   font-size: 0.72em;
   font-weight: 600;
-  opacity: 0.78;
+  line-height: 1.15;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: rgba(128, 128, 128, 0.16);
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  opacity: 0.88;
   letter-spacing: -0.01em;
   white-space: nowrap;
+  max-width: 100%;
 }
 
-.mod-base {
-  font-size: 1em;
+.mod-base,
+.code[data-role="tap"] {
+  font-size: 1.05em;
   font-weight: 700;
   white-space: nowrap;
 }
 
-.key:hover .mod-prefix {
-  opacity: 0.9;
+.key:hover .mod-prefix,
+.key:hover .code[data-role="hold"] {
+  background-color: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.35);
+  opacity: 0.96;
   color: white;
 }
 

@@ -60,8 +60,15 @@ describe('formatBindingDisplay', () => {
         params: [{ value: 'LC', params: [{ value: 'TAB', params: [] }] }]
       }]
     }
-    expect(formatBindingDisplay(modBinding, sources, { displayMode: 'symbols', platform: 'linux' }).primaryLines)
-      .toEqual(['Alt+Ctrl', 'TAB'])
+    expect(formatBindingDisplay(modBinding, sources, { displayMode: 'symbols', platform: 'linux' }))
+      .toMatchObject({ primaryLines: ['Alt+Ctrl', 'TAB'], hasSecondaryTop: true })
+
+    const ltBinding = {
+      value: '&lt',
+      params: [{ value: '1', params: [] }, { value: 'A', params: [] }]
+    }
+    expect(formatBindingDisplay(ltBinding, sources, { displayMode: 'symbols', resolveLayerNames: true }))
+      .toMatchObject({ primaryLines: ['NAVI', 'A'], hasSecondaryTop: true })
   })
 })
 

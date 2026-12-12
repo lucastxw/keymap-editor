@@ -75,6 +75,7 @@ function Key (props) {
       {behaviourParams.length > 0 ? (
         <KeyParamlist
           root={true}
+          behaviorCode={value}
           index={index}
           params={behaviourParams}
           values={normalized.params}

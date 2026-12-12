@@ -135,6 +135,17 @@ const FA_ICON_LABELS = {
 }
 
 /**
+ * Return true when a behavior with 2 parameters represents a hold-tap style binding
+ * (slot 0 = Hold, slot 1 = Tap), such as &mt, &lt, or custom hold-tap behaviors.
+ * @param {string} behaviorCode
+ * @param {number} [paramCount]
+ * @returns {boolean}
+ */
+export function isHoldTapBehavior (behaviorCode, paramCount = 2) {
+  return paramCount === 2 && behaviorCode !== '&inc_dec_kp'
+}
+
+/**
  * Determine whether the top-left behavior badge should be shown for a behavior code.
  * @param {string} behaviorCode
  * @param {Object} [settings]

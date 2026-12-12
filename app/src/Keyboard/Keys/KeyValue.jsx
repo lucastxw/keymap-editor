@@ -12,10 +12,12 @@ function NullKey () {
 }
 
 function KeyValue (props) {
-  const { param, index, value, source, onSelect } = props
+  const { param, index, value, source, role, onSelect } = props
   const settings = useContext(SettingsContext)
 
-  const title = source && `(${source.code}) ${source.description || ''}`.trim()
+  const baseTitle = source ? `(${source.code}) ${source.description || ''}`.trim() : ''
+  const rolePrefix = role === 'hold' ? 'Hold: ' : role === 'tap' ? 'Tap: ' : ''
+  const title = (rolePrefix || baseTitle) ? `${rolePrefix}${baseTitle || value || ''}`.trim() : undefined
   const useFaIcon = settings.displayMode !== 'raw' && source?.faIcon
   const icon = useFaIcon && <Icon name={source.faIcon} />
   const text = (source || value !== undefined)
@@ -35,6 +37,7 @@ function KeyValue (props) {
   return (
     <span
       className={styles.code}
+      data-role={role || undefined}
       title={title}
       onClick={handleClick}
     >
@@ -48,6 +51,7 @@ KeyValue.propTypes = {
   param: keyPropTypes.param.isRequired,
   value: keyPropTypes.value,
   source: keyPropTypes.source,
+  role: PropTypes.oneOf(['hold', 'tap']),
   onSelect: PropTypes.func.isRequired
 }
 

@@ -80,11 +80,30 @@
 }
 
 .live-keycap-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   font-size: 0.75rem;
   font-weight: 700;
   line-height: 1.15;
   word-break: break-word;
   max-width: 100%;
+}
+
+.live-keycap-hold {
+  font-size: 0.74em;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background-color: rgba(128, 128, 128, 0.16);
+  border: 1px solid rgba(128, 128, 128, 0.28);
+  opacity: 0.9;
+}
+
+.live-keycap-tap {
+  font-size: 1.05em;
+  font-weight: 700;
 }
 
 .body {

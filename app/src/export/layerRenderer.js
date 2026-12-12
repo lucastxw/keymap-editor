@@ -5,6 +5,7 @@ import {
   detectModifierChord,
   formatHydratedNode,
   formatModifierPrefix,
+  isHoldTapBehavior,
   shouldShowBehaviorBadge,
   unwrapModifierChain
 } from '../zmk/displayFormat'
@@ -126,6 +127,7 @@ export function formatBindingDisplay (binding, sources, settings = DEFAULT_SETTI
         behaviorCode,
         showBehaviorBadge,
         primaryLines: primaryLines.length ? primaryLines : [behaviorCode.replace(/^&/, '')],
+        hasSecondaryTop: primaryLines.length === 2,
         isTransparent: false,
         isNone: false
       }
@@ -141,6 +143,7 @@ export function formatBindingDisplay (binding, sources, settings = DEFAULT_SETTI
       behaviorCode,
       showBehaviorBadge,
       primaryLines: [behaviorCode.replace(/^&/, '')],
+      hasSecondaryTop: false,
       isTransparent: false,
       isNone: false
     }
@@ -150,6 +153,7 @@ export function formatBindingDisplay (binding, sources, settings = DEFAULT_SETTI
     behaviorCode,
     showBehaviorBadge,
     primaryLines: parts,
+    hasSecondaryTop: !isRaw && isHoldTapBehavior(behaviorCode, parts.length),
     isTransparent: false,
     isNone: false
   }
@@ -305,7 +309,26 @@ function drawLayerAtOffset (ctx, {
     const startY = h / 2 + 5 - totalHeight / 2 + lineHeight / 2
 
     lines.forEach((line, lineIdx) => {
-      ctx.fillText(line, u / 2, startY + lineIdx * lineHeight, maxTextWidth)
+      const y = startY + lineIdx * lineHeight
+      if (display.hasSecondaryTop && lines.length === 2 && lineIdx === 0) {
+        const pillFontSize = Math.max(6.5, fontSize * 0.78)
+        ctx.font = `600 ${pillFontSize}px Quicksand, sans-serif`
+        const textWidth = Math.min(maxTextWidth - 6, ctx.measureText(line).width)
+        const pillW = Math.min(maxTextWidth, textWidth + 8)
+        const pillH = pillFontSize + 4
+        drawRoundedRect(ctx, u / 2 - pillW / 2, y - pillH / 2, pillW, pillH, 3)
+        ctx.fillStyle = 'rgba(128, 128, 128, 0.16)'
+        ctx.fill()
+        ctx.lineWidth = 0.75
+        ctx.strokeStyle = 'rgba(128, 128, 128, 0.30)'
+        ctx.stroke()
+        ctx.fillStyle = palette.keyText
+        ctx.fillText(line, u / 2, y, maxTextWidth - 4)
+        return
+      }
+      ctx.font = `700 ${fontSize}px Quicksand, sans-serif`
+      ctx.fillStyle = palette.keyText
+      ctx.fillText(line, u / 2, y, maxTextWidth)
     })
 
     ctx.restore()
@@ -508,8 +531,16 @@ function buildLayerSvgGroup ({
     const behaviorFontSize = display.behaviorCode.length > 9 ? 6.5 : display.behaviorCode.length > 7 ? 7.5 : 9
 
     const textLines = lines.map((line, lineIdx) => {
-      const yPos = (startY + lineIdx * lineHeight).toFixed(2)
-      return `<text x="${(u / 2).toFixed(2)}" y="${yPos}" text-anchor="middle" dominant-baseline="central" font-size="${fontSize}" font-weight="700" fill="${palette.keyText}" opacity="${labelOpacity}">${escapeXml(line)}</text>`
+      const yPos = startY + lineIdx * lineHeight
+      if (display.hasSecondaryTop && lines.length === 2 && lineIdx === 0) {
+        const pillFontSize = Math.max(6.5, fontSize * 0.78)
+        const pillW = Math.min(maxTextWidth, Math.max(16, line.length * pillFontSize * 0.62 + 8))
+        const pillH = pillFontSize + 4
+        const pillX = (u / 2 - pillW / 2).toFixed(2)
+        const pillY = (yPos - pillH / 2).toFixed(2)
+        return `<rect x="${pillX}" y="${pillY}" width="${pillW.toFixed(2)}" height="${pillH.toFixed(2)}" rx="3" ry="3" fill="rgba(128, 128, 128, 0.16)" stroke="rgba(128, 128, 128, 0.30)" stroke-width="0.75" /><text x="${(u / 2).toFixed(2)}" y="${yPos.toFixed(2)}" text-anchor="middle" dominant-baseline="central" font-size="${pillFontSize.toFixed(1)}" font-weight="600" fill="${palette.keyText}" opacity="${labelOpacity}">${escapeXml(line)}</text>`
+      }
+      return `<text x="${(u / 2).toFixed(2)}" y="${yPos.toFixed(2)}" text-anchor="middle" dominant-baseline="central" font-size="${fontSize}" font-weight="700" fill="${palette.keyText}" opacity="${labelOpacity}">${escapeXml(line)}</text>`
     }).join('')
 
     return `<g transform="${transform}">

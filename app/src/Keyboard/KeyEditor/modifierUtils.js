@@ -73,7 +73,7 @@ export function wrapWithModifiers (baseNode, activeMods) {
 /**
  * Return human-friendly role (`HOLD` / `TAP`) and title for a behavior parameter slot.
  */
-export function getParameterMeta (behaviourCode, param, paramIndex) {
+export function getParameterMeta (behaviourCode, param, paramIndex, totalParams = 0) {
   if (behaviourCode === '&lt') {
     if (paramIndex === 0) return { role: 'HOLD', title: 'Layer' }
     if (paramIndex === 1) return { role: 'TAP', title: 'Key Code' }
@@ -83,14 +83,18 @@ export function getParameterMeta (behaviourCode, param, paramIndex) {
     if (paramIndex === 1) return { role: 'TAP', title: 'Key Code' }
   }
 
-  if (param === 'layer') return { role: null, title: 'Target Layer' }
-  if (param === 'code') return { role: null, title: 'Key Code' }
-  if (param === 'mod') return { role: null, title: 'Modifier' }
-  if (param === 'command') return { role: null, title: 'Command' }
+  const holdTapRole = (totalParams === 2 && behaviourCode !== '&inc_dec_kp')
+    ? (paramIndex === 0 ? 'HOLD' : 'TAP')
+    : null
+
+  if (param === 'layer') return { role: holdTapRole, title: 'Target Layer' }
+  if (param === 'code') return { role: holdTapRole, title: 'Key Code' }
+  if (param === 'mod') return { role: holdTapRole, title: 'Modifier' }
+  if (param === 'command') return { role: holdTapRole, title: 'Command' }
   if (param && typeof param === 'object' && param.name) {
-    return { role: null, title: param.name }
+    return { role: holdTapRole, title: param.name }
   }
-  return { role: null, title: `Parameter ${paramIndex + 1}` }
+  return { role: holdTapRole, title: `Parameter ${paramIndex + 1}` }
 }
 
 /**

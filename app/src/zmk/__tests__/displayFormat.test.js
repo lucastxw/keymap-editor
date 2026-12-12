@@ -3,6 +3,7 @@ import {
   detectModifierChord,
   formatHydratedNode,
   formatParamValue,
+  isHoldTapBehavior,
   shouldShowBehaviorBadge,
   unwrapModifierChain
 } from '../displayFormat'
@@ -68,6 +69,14 @@ describe('displayFormat & settings', () => {
     expect(formatHydratedNode(modNode, 'code', { displayMode: 'symbols', platform: 'linux' })).toBe('Alt+Ctrl+TAB')
     expect(formatHydratedNode(modNode, 'code', { displayMode: 'symbols', platform: 'macos' })).toBe('⌥⌃TAB')
     expect(formatHydratedNode(modNode, 'code', { displayMode: 'raw', platform: 'linux' })).toBe('LA(LC(TAB))')
+  })
+
+  it('identifies hold-tap behaviors (built-in and custom) while excluding encoders', () => {
+    expect(isHoldTapBehavior('&mt', 2)).toBe(true)
+    expect(isHoldTapBehavior('&lt', 2)).toBe(true)
+    expect(isHoldTapBehavior('&hml', 2)).toBe(true)
+    expect(isHoldTapBehavior('&inc_dec_kp', 2)).toBe(false)
+    expect(isHoldTapBehavior('&kp', 1)).toBe(false)
   })
 
   it('resolves layer names or numeric indices based on resolveLayerNames', () => {
