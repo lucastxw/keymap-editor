@@ -3,13 +3,15 @@
   display: flex;
   justify-content: center;
   align-items: center;
+  padding: 13px 5px 4px;
+  overflow: hidden;
 
   color: var(--text-keycap);
   background-color: var(--bg-keycap);
   border: 1px solid var(--border-keycap);
   box-shadow: 0 2px 0 var(--border-keycap);
   box-sizing: border-box;
-  font-size: 110%;
+  font-size: 100%;
   border-radius: 7px;
   transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
 }
@@ -28,15 +30,27 @@
 }
 
 .key > .code {
-  padding: 5px;
+  padding: 2px 4px;
 }
 
-.key[data-simple="true"] {
-  font-size: 135%;
+.key[data-size-tier="xl"] {
+  font-size: 125%;
 }
 
-.key[data-long="true"] {
-  font-size: 65%;
+.key[data-size-tier="lg"] {
+  font-size: 94%;
+}
+
+.key[data-size-tier="md"] {
+  font-size: 74%;
+}
+
+.key[data-size-tier="sm"] {
+  font-size: 60%;
+}
+
+.key[data-size-tier="multi"] {
+  font-size: 66%;
 }
 
 .params[data-is-root="true"][data-param-count="2"] {
@@ -45,7 +59,8 @@
   align-items: center;
   gap: 1px;
   line-height: 1.15;
-  margin-top: 8px;
+  margin-top: 2px;
+  max-width: 100%;
 }
 
 .params:not([data-is-root="true"])::before {
@@ -67,12 +82,16 @@
 }
 
 .code {
-  padding: 0px 4px;
-  margin-left: -2px;
-  margin-right: -2px;
+  padding: 1px 3px;
+  margin-left: 0;
+  margin-right: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
   display: inline-block;
-  box-sizing: content-box;
+  box-sizing: border-box;
   min-width: 0.5em;
   text-align: center;
   border-radius: 4px;

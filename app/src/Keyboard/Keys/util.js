@@ -89,3 +89,19 @@ export function hydrateTree (value, params = [], sources) {
     )
   }
 }
+
+/**
+ * Determine responsive font-size tier based on actual rendered label length and key width.
+ * @param {string[]} displayLines
+ * @param {number} [sizeU=1]
+ * @returns {'xl'|'lg'|'md'|'sm'|'multi'}
+ */
+export function getKeySizeTier (displayLines = [], sizeU = 1) {
+  if (displayLines.length > 1) return 'multi'
+  const text = displayLines[0] || ''
+  const effectiveLen = text.length / Math.max(1, sizeU || 1)
+  if (effectiveLen <= 1.5) return 'xl'
+  if (effectiveLen <= 3.2) return 'lg'
+  if (effectiveLen <= 5.2) return 'md'
+  return 'sm'
+}

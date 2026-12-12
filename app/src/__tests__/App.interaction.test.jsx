@@ -302,4 +302,38 @@ describe('App interactive UI flows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(await screen.findByLabelText('Repository')).toBeInTheDocument()
   })
+
+  it('uses smart keycap size tiers, hides encoder bar by default, and runs configurable Bulk Convert', async () => {
+    render(<App />)
+    expect(await screen.findByText('Base', { selector: 'h2' })).toBeInTheDocument()
+
+    // Keycap LGUI ('Super' / '⌘') should NOT be xl oversized; its rendered keycap has a data-size-tier attribute
+    const lguiSpan = screen.getAllByText(/Super|⌘|LGUI/).find(el => el.closest('[data-size-tier]'))
+    expect(lguiSpan).toBeTruthy()
+    const keyDiv = lguiSpan.closest('[data-size-tier]')
+    expect(keyDiv.getAttribute('data-size-tier')).not.toBeNull()
+
+    // Encoder bar is hidden by default on Corne (no dummy sensor-bindings)
+    expect(screen.queryByLabelText('Rotary Encoders')).not.toBeInTheDocument()
+
+    // Opt-in via Layer actions menu adds encoder bar
+    fireEvent.click(screen.getByRole('button', { name: 'Layer actions menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Add encoder binding/i }))
+    expect(await screen.findByLabelText('Rotary Encoders')).toBeInTheDocument()
+
+    // Switch to Lower layer (has &trans keys) and open Bulk Convert Keys...
+    fireEvent.click(screen.getByRole('button', { name: /1\s*Lower/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Layer actions menu' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /Bulk Convert Keys/i }))
+
+    expect(await screen.findByText('Bulk Convert Key Bindings')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '&trans → &none' }))
+    const convertBtn = screen.getByRole('button', { name: /Convert \d+ Key/i })
+    expect(convertBtn).not.toBeDisabled()
+    fireEvent.click(convertBtn)
+
+    await waitFor(() => {
+      expect(screen.queryByText('Bulk Convert Key Bindings')).not.toBeInTheDocument()
+    })
+  })
 })

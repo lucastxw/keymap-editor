@@ -263,8 +263,8 @@ function drawLayerAtOffset (ctx, {
     ctx.textBaseline = 'middle'
 
     const lines = display.primaryLines
-    const maxTextWidth = u - 10
-    let fontSize = lines.length === 1 && lines[0].length <= 2 ? 18 : lines.length > 1 ? 11 : 13
+    const maxTextWidth = Math.max(12, u - 14)
+    let fontSize = lines.length === 1 && lines[0].length <= 2 ? 17 : lines.length > 1 ? 10.5 : 12.5
 
     while (fontSize > 7) {
       ctx.font = `700 ${fontSize}px Quicksand, sans-serif`

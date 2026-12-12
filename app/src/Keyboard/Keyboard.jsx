@@ -13,6 +13,7 @@ import KeyBindingModal from './KeyEditor/KeyBindingModal'
 import LayerSelector from './LayerSelector'
 import QuickAssignModal from './QuickAssignModal'
 import SensorBindingsBar from './SensorBindingsBar'
+import BulkConvertModal from './BulkConvertModal'
 import { getKeyBoundingBox } from '../key-units'
 import { DefinitionsContext, SearchContext } from '../providers'
 import { remapLayerIndices } from '../zmk/parser'
@@ -36,6 +37,7 @@ function Keyboard (props) {
   const [editingKey, setEditingKey] = useState(null)
   const [editingSensorIdx, setEditingSensorIdx] = useState(null)
   const [quickAssignOpen, setQuickAssignOpen] = useState(false)
+  const [bulkConvertOpen, setBulkConvertOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef(null)
 
@@ -198,13 +200,6 @@ function Keyboard (props) {
     setMenuOpen(false)
   }, [keymap, safeLayerIndex, activeLayerName, onUpdate, setActiveLayer])
 
-  const handleBulkConvert = useCallback((matcher, createReplacement) => {
-    const currentLayer = keymap.layers[safeLayerIndex] || []
-    const nextLayer = currentLayer.map(b => (matcher(b) ? createReplacement() : b))
-    handleUpdateLayer(safeLayerIndex, nextLayer)
-    setMenuOpen(false)
-  }, [keymap.layers, safeLayerIndex, handleUpdateLayer])
-
   const handleReorderLayer = useCallback((fromIdx, toIdx) => {
     if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= keymap.layers.length || toIdx >= keymap.layers.length) {
       return
@@ -317,6 +312,7 @@ function Keyboard (props) {
   }, [keymap, onUpdate])
 
   const currentLayerSensors = keymap.layer_sensors?.[safeLayerIndex] || []
+  const hasAnySensors = (keymap.layer_sensors || []).some(s => s?.length > 0) || (keymap.sensor_names?.length > 0)
 
   const handleUpdateSensors = useCallback(nextSensors => {
     const allSensors = [...(keymap.layer_sensors || [])]
@@ -479,67 +475,27 @@ function Keyboard (props) {
                     type="button"
                     role="menuitem"
                     className={styles['stage-dropdown-item']}
-                    onClick={() => handleBulkConvert(
-                      b => b?.value === '&trans',
-                      () => ({ value: '&kp', params: [{ value: 'NONE', params: [] }] })
-                    )}
+                    onClick={() => {
+                      setMenuOpen(false)
+                      setBulkConvertOpen(true)
+                    }}
                   >
-                    Convert &amp;trans to &amp;kp
+                    Bulk Convert Keys…
                   </button>
                   <button
                     type="button"
                     role="menuitem"
                     className={styles['stage-dropdown-item']}
-                    onClick={() => handleBulkConvert(
-                      b => b?.value === '&trans',
-                      () => ({ value: '&none', params: [] })
-                    )}
+                    onClick={() => {
+                      setMenuOpen(false)
+                      const next = [
+                        ...currentLayerSensors,
+                        { value: '&inc_dec_kp', params: [{ value: 'C_VOL_UP', params: [] }, { value: 'C_VOL_DN', params: [] }] }
+                      ]
+                      handleUpdateSensors(next)
+                    }}
                   >
-                    Convert &amp;trans to &amp;none
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={styles['stage-dropdown-item']}
-                    onClick={() => handleBulkConvert(
-                      b => b?.value === '&none',
-                      () => ({ value: '&kp', params: [{ value: 'NONE', params: [] }] })
-                    )}
-                  >
-                    Convert &amp;none to &amp;kp
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={styles['stage-dropdown-item']}
-                    onClick={() => handleBulkConvert(
-                      b => b?.value === '&none',
-                      () => ({ value: '&trans', params: [] })
-                    )}
-                  >
-                    Convert &amp;none to &amp;trans
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={styles['stage-dropdown-item']}
-                    onClick={() => handleBulkConvert(
-                      b => b?.value === '&kp' && b?.params?.[0]?.value === 'NONE',
-                      () => ({ value: '&trans', params: [] })
-                    )}
-                  >
-                    Convert &amp;kp NONE to &amp;trans
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={styles['stage-dropdown-item']}
-                    onClick={() => handleBulkConvert(
-                      b => b?.value === '&kp' && b?.params?.[0]?.value === 'NONE',
-                      () => ({ value: '&none', params: [] })
-                    )}
-                  >
-                    Convert &amp;kp NONE to &amp;none
+                    Add encoder binding (sensor-bindings)
                   </button>
                 </div>
               )}
@@ -591,7 +547,9 @@ function Keyboard (props) {
           </div>
 
           <SensorBindingsBar
+            visible={hasAnySensors}
             sensors={currentLayerSensors}
+            sensorNames={keymap.sensor_names || []}
             onEditSensor={idx => setEditingSensorIdx(idx)}
             onAddSensor={() => {
               const next = [
@@ -663,6 +621,19 @@ function Keyboard (props) {
                 setQuickAssignOpen(false)
               }}
               onClose={() => setQuickAssignOpen(false)}
+            />
+          )}
+
+          {bulkConvertOpen && isReady && (
+            <BulkConvertModal
+              keymap={keymap}
+              activeLayer={safeLayerIndex}
+              behaviours={mergedBehaviours}
+              onApply={nextLayers => {
+                onUpdate({ ...keymap, layers: nextLayers })
+                setBulkConvertOpen(false)
+              }}
+              onClose={() => setBulkConvertOpen(false)}
             />
           )}
         </SearchContext.Provider>

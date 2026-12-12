@@ -3,7 +3,16 @@ import Icon from '../Common/Icon'
 import { encodeKeyBinding } from '../zmk/parser'
 import styles from './styles.module.css'
 
-export default function SensorBindingsBar ({ sensors = [], onEditSensor, onAddSensor, onDeleteSensor }) {
+export default function SensorBindingsBar ({
+  visible = true,
+  sensors = [],
+  sensorNames = [],
+  onEditSensor,
+  onAddSensor,
+  onDeleteSensor
+}) {
+  if (!visible) return null
+
   return (
     <div className={styles['sensor-bar']} aria-label="Rotary Encoders">
       {sensors.map((sensor, idx) => (
@@ -12,17 +21,17 @@ export default function SensorBindingsBar ({ sensors = [], onEditSensor, onAddSe
             type="button"
             className={styles['sensor-chip-btn']}
             onClick={() => onEditSensor(idx)}
-            title={`Edit encoder #${idx + 1} binding`}
+            title={`Edit ${sensorNames[idx] || `encoder #${idx + 1}`} binding`}
           >
             <Icon name="sync-alt" />
-            <span>Encoder {idx + 1}:</span>
+            <span>{sensorNames[idx] || `Encoder ${idx + 1}`}:</span>
             <code>{encodeKeyBinding(sensor)}</code>
           </button>
           <button
             type="button"
             className={styles['sensor-chip-del']}
             onClick={() => onDeleteSensor(idx)}
-            aria-label={`Remove encoder ${idx + 1}`}
+            aria-label={`Remove ${sensorNames[idx] || `encoder ${idx + 1}`}`}
             title="Remove encoder binding"
           >
             <Icon name="times" />
@@ -45,7 +54,9 @@ export default function SensorBindingsBar ({ sensors = [], onEditSensor, onAddSe
 }
 
 SensorBindingsBar.propTypes = {
+  visible: PropTypes.bool,
   sensors: PropTypes.array,
+  sensorNames: PropTypes.arrayOf(PropTypes.string),
   onEditSensor: PropTypes.func.isRequired,
   onAddSensor: PropTypes.func.isRequired,
   onDeleteSensor: PropTypes.func.isRequired

@@ -4,11 +4,13 @@ import { useContext } from 'react'
 import { SearchContext, SettingsContext } from '../../providers'
 import { getBehaviourParams } from '../../keymap'
 import { getKeyStyles } from '../../key-units'
+import { formatBindingDisplay } from '../../export/layerRenderer'
 import { shouldShowBehaviorBadge } from '../../zmk/displayFormat'
 
 import KeyParamlist from './KeyParamlist'
 import * as keyPropTypes from './keyPropTypes'
 import {
+  getKeySizeTier,
   hydrateTree,
   isSimple,
   isComplex,
@@ -46,6 +48,8 @@ function Key (props) {
   const hideBadge = behaviour && !shouldShowBehaviorBadge(behaviour.code, settings)
   const isTransparent = value === '&trans'
   const isNone = value === '&none'
+  const display = formatBindingDisplay({ value, params }, sources, settings)
+  const sizeTier = getKeySizeTier(display.primaryLines, size.u)
 
   return (
     <div
@@ -55,6 +59,7 @@ function Key (props) {
       data-h={size.h}
       data-simple={isSimple(normalized)}
       data-long={isComplex(normalized, behaviourParams)}
+      data-size-tier={sizeTier}
       data-hide-badge={hideBadge ? 'true' : undefined}
       style={{ ...positioningStyle, cursor: 'pointer' }}
       onClick={handleKeyClick}
